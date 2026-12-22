@@ -217,6 +217,7 @@ function addToPlaylist(videoId, videoTitle) {
   playlistItems.push({
     videoId: videoId,
     videoTitle: videoTitle,
+    channelTitle: catalog.get(videoId)?.snippet.channelTitle,
   });
 
   localStorage.setItem("playlist", JSON.stringify(playlistItems));
@@ -298,42 +299,8 @@ function truncateTitle(title) {
 }
 
 function displayPlaylist() {
-  const playlistDiv = document.getElementById("playlist");
-  playlistDiv.innerHTML = "";
-
-  const storedPlaylist = localStorage.getItem("playlist");
-  if (storedPlaylist) {
-    const playlistItems = JSON.parse(storedPlaylist);
-
-    playlistItems.forEach((item, index) => {
-      const playlistItem = document.createElement("div");
-      playlistItem.className = "playlist-item";
-
-      // Add thumbnail
-      const thumbnail = document.createElement("img");
-      thumbnail.loading = "lazy";
-      thumbnail.src = `https://img.youtube.com/vi/${item.videoId}/mqdefault.jpg`;
-      playlistItem.appendChild(thumbnail);
-
-      // Add video title
-      const truncatedTitle = truncateTitle(item.videoTitle);
-      const videoTitleDiv = document.createElement("div");
-      videoTitleDiv.className = "bvideo-title";
-      videoTitleDiv.textContent = truncatedTitle;
-      playlistItem.appendChild(videoTitleDiv);
-
-      // Play video when clicking on playlist item
-      playlistItem.addEventListener("click", () => {
-        isShuffleActive = false; // Stop shuffle playback
-        playVideo(item.videoId, playlistItems.map(song => song.videoId));
-      });
-
-      playlistItem.appendChild(songActions(item.videoId, "Remove from likes", () => removeFromPlaylist(index)));
-
-      // Append playlist item to playlist div
-      playlistDiv.appendChild(playlistItem);
-    });
-  }
+  renderCollections();
+  window.refreshMix?.();
 }
 
 function removeFromPlaylist(index) {
@@ -479,7 +446,7 @@ function addToPlaylistFromVideo() {
   if (!video?.video_id || !video.title) return musicMessage("Play a song first.");
   const likes = JSON.parse(localStorage.getItem("playlist") || "[]");
   if (likes.some(item => item.videoId === video.video_id)) return musicMessage("Already in Liked Songs.");
-  likes.push({videoId:video.video_id, videoTitle:video.title});
+  likes.push({videoId:video.video_id, videoTitle:video.title,channelTitle:video.author});
   localStorage.setItem("playlist",JSON.stringify(likes));
   displayPlaylist();
   musicMessage("Added to Liked Songs.");

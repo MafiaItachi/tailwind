@@ -31,7 +31,7 @@ async function importLikes(token) {
   for (const {id,snippet} of videos) {
     if (!id || !snippet?.title || seen.has(id)) continue;
     seen.add(id);
-    additions.push({videoId:id,videoTitle:snippet.title});
+    additions.push({videoId:id,videoTitle:snippet.title,channelTitle:snippet.channelTitle});
   }
   if (additions.length) localStorage.setItem("playlist",JSON.stringify([...local,...additions]));
   displayPlaylist();

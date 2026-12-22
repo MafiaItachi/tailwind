@@ -45,6 +45,7 @@ function rememberVideos(items) {
   const videos = items.filter(v => v.id?.videoId && v.snippet?.thumbnails?.medium);
   for (const video of videos) catalog.set(video.id.videoId,video);
   while (catalog.size > 250) catalog.delete(catalog.keys().next().value);
+  window.refreshMix?.();
   return videos;
 }
 
