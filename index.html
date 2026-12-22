@@ -7,9 +7,9 @@
     <link rel="manifest" href="/manifest.json" />
     <meta
       name="viewport"
-      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
-    <title>PHOTON PLAYER</title>
+    <title>Photon</title>
     <link
       rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200"
@@ -62,7 +62,7 @@
       .h3 {
         display: flex;
         align-items: center; /* Vertically center the elements */
-        justify-content: center; /* Center the "PHOTON PLAYER" text horizontally */
+        justify-content: center; /* Center the "Photon" text horizontally */
         position: relative; /* Allows absolute positioning for the image */
         width: 100%; /* Takes full width of the screen */
         margin: 0;
@@ -105,7 +105,7 @@
       .h1 {
         display: flex;
         align-items: center; /* Vertically center the elements */
-        justify-content: center; /* Center the "PHOTON PLAYER" text horizontally */
+        justify-content: center; /* Center the "Photon" text horizontally */
         position: relative; /* Allows absolute positioning for the image */
         width: 100%; /* Takes full width of the screen */
       }
@@ -118,112 +118,56 @@
         transform: translateY(-50%); /* Adjust for button height */
       }
 
-      /* Styles for the "PHOTON PLAYER" text */
+      /* Styles for the "Photon" text */
       .h1 span {
         text-align: center;
         font-size: 24px; /* Adjust as needed */
         font-weight: bold;
       }
     </style>
+  <link rel="stylesheet" href="src/photon.css" />
   </head>
   <body class="mx-1.5">
     <div id="pc">
       <div class="faded">
         <div class="lefthf">
           <h1 class="h1">
-            <div
-              class="profile circle-button"
-              id="profile"
-              onclick="togglePopup()"
-            >
-              <img src="image/songicon.jpg" alt="Icon" />
-            </div>
-
-            <div
-              id="profilePopupContainer"
-              class="popup-container"
-              style="display: none"
-            >
-              <div id="profilePopup" class="profile-popup">
-                <div class="ppc2">
-                  <img
-                    id="googleProfileImage"
-                    src=""
-                    alt="Google Profile"
-                    class="profile-image"
-                  />
-                  <button id="loginButton" class="login-button">Login</button>
-                  <button id="syncPlaylistsButton" onclick="syncPlaylists()">
-                    <span class="material-symbols-outlined">sync</span> Sync
-                  </button>
-                  <button
-                    style="margin-left: 10px"
-                    id="clearPlaylistsButton"
-                    onclick="clearAllPlaylists()"
-                  >
-                    <span class="material-symbols-outlined">delete</span> Clear
-                    All Playlists
-                  </button>
-                  <div class="backup-container">
-                    <div class="backtext">
-                      <button
-                        onclick="backupLocalStorage()"
-                        class="action-button"
-                      >
-                        <span class="material-symbols-outlined"
-                          >edit_document</span
-                        >
-                      </button>
-                      <div>BACKUP</div>
-                    </div>
-                    <div class="restoretext">
-                      <button
-                        onclick="restoreLocalStorage()"
-                        class="action-button"
-                      >
-                        <span class="material-symbols-outlined">restore</span>
-                      </button>
-                      <h2>RESTORE</h2>
-
-                      <input type="file" id="fileInput" style="display: none" />
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-            <span>PHOTON PLAYER</span>
+            <button id="profile" class="profile circle-button" aria-label="Account and library settings" aria-haspopup="dialog" onclick="togglePopup()">
+              <img src="image/songicon.jpg" alt="" />
+            </button>
+            <span id="screen-title">Photon</span>
           </h1>
 
           <div id="search-section" style="display: none">
             <div class="sxq">
               <input
-                id="searchInput"
+                id="searchInput" aria-label="Search music"
                 class="searchInput"
-                placeholder="search"
+                placeholder="Songs, artists, and playlists"
                 oninput="fetchSuggestions(this.value)"
               />
 
               <button
                 class=""
-                id="clearSearchResults "
+                id="clearSearchResults " aria-label="Clear search"
                 onclick="clearSearchResults()"
               >
                 <span class="material-symbols-outlined"> cancel </span>
               </button>
               <button
                 class="search"
-                id="myBtn"
-                onclick="search();searchArtistChannel();searchplist()"
+                id="myBtn" aria-label="Search"
+                onclick="search()"
               >
                 <span class="material-symbols-outlined"> search </span>
               </button>
             </div>
             <div id="suggestionsBox"></div>
             <div id="moods-genres">
-              <h2 class="h2">MOODS AND GENRES</h2>
+              <h2 class="h2">Moods & Genres</h2>
               <div id="genres-list">
                 <button class="genre" onclick="fetchSongsByGenre('indie')">
-                  indie
+                  Indie
                 </button>
                 <button class="genre" onclick="fetchSongsByGenre('sad moment')">
                   Sad
@@ -258,7 +202,9 @@
             </div>
             <div id="searchinfo" style="display: none">
               <div id="searchinfo2">
-                <h3>YOUR SEARCH RESULT</h3>
+                <button data-kind="video" onclick="search()">Songs</button>
+                <button data-kind="channel" onclick="search('channel')">Artists</button>
+                <button data-kind="playlist" onclick="search('playlist')">Playlists</button>
                 <button id="toggleTopic" onclick="toggleTopic()">
                   <span class="material-symbols-outlined"> videocam </span>
                 </button>
@@ -272,7 +218,7 @@
             <div id="results"></div>
             <div id="plistresults"></div>
             <div class="trending-songs">
-              <h1 class="h2">TRENDING SONG</h1>
+              <h1 class="h2">Trending</h1>
               <div class="trending-songs-container snap-inline">
                 <div class="trending-song-row snap-inline">
                   <!-- First Column -->
@@ -285,37 +231,39 @@
               </div>
             </div>
             <div id="quick-pick-section">
-              <!-- Quick pick items will be displayed here -->
+              <h2 class="h2">New Releases</h2>
             </div>
             <div id="new-releases-section">
-              <h2>NEW RELEASES</h2>
+              <h2>New Releases</h2>
               <div id="new-releases"></div>
             </div>
-            <button class=" " onclick="clearPlaylist()">
-              <span class="material-symbols-outlined"> delete </span>
-            </button>
-            <button
-              id="repeat-toggle"
-              class="repeat-option"
-              onclick="toggleRepeatMode()"
-            >
-              <span class="material-icons"> repeat </span>
-            </button>
           </div>
           <div id="playlist-section">
+            <section class="discover">
+              <h2 class="h2">Browse by Mood</h2>
+              <div class="covers">
+                <button onclick="toggleSection('search');fetchSongsByGenre('chill')">Chill</button>
+                <button onclick="toggleSection('search');fetchSongsByGenre('Party')">Party</button>
+                <button onclick="toggleSection('search');fetchSongsByGenre('indie')">Indie</button>
+                <button onclick="toggleSection('search');fetchSongsByGenre('sleep')">Sleep</button>
+              </div>
+            </section>
             <div class="shuffle">
-              <h1 class="h2">LIKE SONGS</h1>
+              <h1 class="h2">Liked Songs</h1>
               <button class=" " onclick="playShuffledPlaylist()">
                 <span class="material-symbols-outlined"> shuffle </span>
               </button>
             </div>
             <div id="playlist"></div>
+            <p class="empty-likes">Tap the heart while listening to save a song here.</p>
+            <button class="clear-likes" onclick="if (confirm('Clear all liked songs and stop playback?')) clearPlaylist()">Clear liked songs</button>
             <div>
-              <h1 class="h2">PLAYLIST</h1>
+              <h1 class="h2">Playlists</h1>
               <div id="urplist"></div>
+              <button class="import-link" onclick="toggleSection('library')">&#65291; Add a YouTube playlist</button>
             </div>
             <div class="home-songs">
-              <h1 class="h2">QUICK PICK SONG</h1>
+              <h1 class="h2">Quick Picks</h1>
               <div class="home-songs-container snap-inline">
                 <div class="home-song-row snap-inline">
                   <!-- First Column -->
@@ -328,25 +276,30 @@
               </div>
             </div>
             <div class="mixedforyou">
-              <h2 class="h2">MIXED FOR YOU</h2>
+              <h2 class="h2">Made for You</h2>
               <div id="recommendations"></div>
             </div>
             <br /><br /><br />
           </div>
           <div id="library-section" style="display: none">
             <div class="yourplaylist">
-              <h1 class="h2">YOUR PLAYLIST</h1>
+              <h1 class="h2">Your Playlists</h1>
               <div class="added-playlists-container">
                 <div id="addedPlaylists" class="added-playlists"></div>
+                <div class="library-empty">
+                  <span class="material-symbols-outlined" aria-hidden="true">queue_music</span>
+                  <strong>Bring your music here</strong>
+                  <p>Paste a public YouTube playlist link above, then tap + to add it.</p>
+                </div>
                 <div class="playlist">
                   <div id="plistbylink">
                     <input
                       type="text"
-                      id="playlistLinkInput"
-                      placeholder="Enter YouTube Playlist Link"
+                      id="playlistLinkInput" aria-label="YouTube playlist link"
+                      placeholder="YouTube playlist link"
                     />
                     <button
-                      style="width: 208px; margin: 0"
+                      aria-label="Import playlist"
                       id="myplist"
                       onclick="addPlaylist()"
                     >
@@ -358,10 +311,10 @@
             </div>
             <div id="songListContainer"></div>
             <div id="favArtists">
-              <h1 class="h2">FAVORITE ARTISTS</h1>
+              <h1 class="h2">Favorite Artists</h1>
               <div id="favoriteArtistsContainer">
                 <div id="favoriteArtists">
-                  <h4>LIKE YOUR FAVORITE ARTIST TO ADD THEM HERE</h4>
+                  <h4>Artists you favorite will appear here.</h4>
                 </div>
               </div>
             </div>
@@ -383,9 +336,9 @@
               src="image/songicon.jpg"
             />
             <div class="video-title" onclick="showMiniPlayer()">
-              MADE BY SHUBHAM
+              Nothing Playing
             </div>
-            <button id="play-pause">
+            <button id="play-pause" aria-label="Play or pause">
               <span class="material-symbols-outlined"> play_arrow </span>
             </button>
             <!-- <button  onclick="playNextTrack()"><span class="material-symbols-outlined">
@@ -395,14 +348,14 @@
           <div class="seekbar2">
             <div class="progress-bar2"></div>
           </div>
-          <div id="mini-player" class="mini-player">
+          <div id="mini-player" class="mini-player idle">
             <div class="dontn">
-              <button onclick="hideMiniPlayer()">
+              <button aria-label="Close player" onclick="hideMiniPlayer()">
                 <span class="material-symbols-outlined">
                   keyboard_arrow_down
                 </span>
               </button>
-              <h1 class="h3">PHOTON PLAYER</h1>
+              <h1 class="h3">Now Playing</h1>
             </div>
             <div class="youtube">
               <div id="lyrics-container" style="display: none"></div>
@@ -410,60 +363,37 @@
             </div>
             <div class="bottom">
               <div class="player-controls">
-                <div class="video-title2"></div>
-                <div id="seek-bar">
-                  <div id="progress-bar"></div>
+                <div class="track-info">
+                  <div class="metadata">
+                    <div class="video-title2"></div>
+                    <div id="track-artist"></div>
+                  </div>
+                  <button id="addToPlaylistButton" aria-label="Like song" onclick="addToPlaylistFromVideo()">
+                    <span class="material-symbols-outlined">favorite_border</span>
+                  </button>
+                  <button aria-label="More actions" popovertarget="track-menu">
+                    <span class="material-symbols-outlined">more_horiz</span>
+                  </button>
                 </div>
+                <input id="seek-bar" aria-label="Playback position" type="range" min="0" max="1" value="0" disabled />
+                <div class="timing"><span id="elapsed">0:00</span><span role="status" id="player-status"></span><span id="remaining">&minus;0:00</span></div>
+              </div>
+              <div id="track-menu" popover>
+                <button id="share-video" onclick="shareCurrentVideo()"><span class="material-symbols-outlined">share</span>Share</button>
+                <button id="toggle-timer-btn" onclick="toggleTimer()"><span class="material-symbols-outlined">timer</span>Sleep Timer</button>
+                <button onclick="downloadCurrentSong()"><span class="material-symbols-outlined">download</span>Download</button>
+                <button id="fullscreen-button"><span class="material-symbols-outlined">phone_iphone</span>Screen Saver</button>
               </div>
               <div class="mini-player-buttons">
-                <div class="bbutton">
-                  <button
-                    id="addToPlaylistButton"
-                    onclick="addToPlaylistFromVideo()"
-                  >
-                    <span class="material-symbols-outlined">
-                      favorite_border
-                    </span>
-                  </button>
-                  <button id="share-video" onclick="shareCurrentVideo()">
-                    <span class="material-symbols-outlined"> share </span>
-                  </button>
-                  <button id="repeat-button" onclick="toggleRepeatMode()">
-                    <span class="material-icons"> repeat </span>
-                  </button>
-                  <button
-                    id="toggle-lyrics-btn"
-                    onclick="toggleLyrics(); togglePlayer()"
-                  >
-                    <span class="material-symbols-outlined"> lyrics </span>
-                  </button>
-                </div>
-                <div class="tndrow">
-                  <button
-                    class=" "
-                    id="toggle-timer-btn"
-                    onclick="toggleTimer()"
-                  >
-                    <span class="material-symbols-outlined"> timer </span>
-                  </button>
-                  <button onclick=" downloadCurrentSong() ">
-                    <span class="material-symbols-outlined"> download </span>
-                  </button>
-                  <button class=" " id="fullscreen-button">
-                    <span class="material-symbols-outlined">
-                      phone_iphone
-                    </span>
-                  </button>
-                  <button onclick="showPlaylistsModal()">
-                    <span class="material-symbols-outlined">
-                      playlist_add
-                    </span>
-                  </button>
+                <div class="tools">
+                  <button id="toggle-lyrics-btn" aria-label="Lyrics" onclick="toggleLyrics()"><span class="material-symbols-outlined">lyrics</span></button>
+                  <button id="repeat-button" aria-label="Repeat" onclick="toggleRepeatMode()"><span class="material-symbols-outlined">repeat</span></button>
+                  <button aria-label="Add to playlist" onclick="showPlaylistsModal()"><span class="material-symbols-outlined">playlist_add</span></button>
                 </div>
                 <div class="ppnbutton">
                   <button
                     class="mini-player-previous-button"
-                    onclick="playPreviousTrack()"
+                    aria-label="Previous" onclick="playPreviousTrack()"
                   >
                     <span class="material-symbols-outlined">
                       skip_previous
@@ -472,13 +402,13 @@
                   <button
                     class="mini-player-play-button"
                     id="play-pause2"
-                    onclick="togglePlayPause()"
+                    aria-label="Play or pause"
                   >
                     <span class="material-symbols-outlined"> play_arrow </span>
                   </button>
                   <button
                     class="mini-player-next-button"
-                    onclick="endCurrentSong()"
+                    aria-label="Next" onclick="endCurrentSong()"
                   >
                     <span class="material-symbols-outlined"> skip_next </span>
                   </button>
@@ -575,15 +505,30 @@
       </div>
     </div>
 
+    <dialog id="accountPanel" aria-labelledby="accountTitle">
+      <button class="account-close" aria-label="Close settings" onclick="this.closest('dialog').close()"><span class="material-symbols-outlined">close</span></button>
+      <img id="googleProfileImage" src="image/songicon.jpg" alt="" />
+      <h2 id="accountTitle">Your library</h2>
+      <p id="accountStatus" role="status">Sign in to import YouTube playlists and liked videos to this device.</p>
+      <button id="loginButton" disabled>Connecting to Google...</button>
+      <div class="account-actions">
+        <button id="syncPlaylistsButton" onclick="document.getElementById('accountPanel').close();syncPlaylists()"><span class="material-symbols-outlined">sync</span>Sync saved playlists</button>
+        <button onclick="backupLocalStorage()"><span class="material-symbols-outlined">download</span>Back up library</button>
+        <button onclick="document.getElementById('accountPanel').close();restoreLocalStorage()"><span class="material-symbols-outlined">restore</span>Restore backup</button>
+        <button id="clearPlaylistsButton" onclick="document.getElementById('accountPanel').close();clearAllPlaylists()"><span class="material-symbols-outlined">delete</span>Clear saved playlists</button>
+      </div>
+      <input type="file" id="fileInput" accept=".json,application/json" hidden />
+    </dialog>
+    <div id="music-notice" role="status"></div>
     <div id="bottom-navbar">
-      <button onclick="toggleSection('playlist')" id="playlist-button">
-        <span class="material-symbols-outlined"> home </span>
+      <button onclick="toggleSection('playlist')" id="playlist-button" aria-current="page">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 10 12 3l9 7v11h-6v-8H9v8H3Z"/></svg>Home
       </button>
       <button onclick="toggleSection('search')" id="search-button">
-        <span class="material-symbols-outlined"> search </span>
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6"/></svg>Search
       </button>
       <button id="library-button" onclick="toggleSection('library')">
-        <span class="material-symbols-outlined"> library_music </span>
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4v16M8 4v16M13 5l5-1 3 15-5 1Z"/></svg>Library
       </button>
     </div>
 
@@ -591,17 +536,16 @@
       src="https://kit.fontawesome.com/bac1e9dfb2.js"
       crossorigin="anonymous"
     ></script>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script src="https://www.youtube.com/iframe_api?enablejsapi=1"></script>
     <script src="https://ajax.googleapis.com/ajax/libs/jquery/3.6.0/jquery.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/hammer.js/2.0.8/hammer.min.js"></script>
-    <script src="https://apis.google.com/js/api.js"></script>
+
 
     <script src="src/back.js"></script>
+    <script src="src/library-import.js"></script>
     <script src="src/urplist.js"></script>
+    <script src="src/playback.js"></script>
     <script src="src/main.js"></script>
-    <script src="src/apikeys.js"></script>
-    <script src="src/trending.js"></script>
+    <script src="src/music-data.js"></script>
     <script src="src/your-playlist.js"></script>
     <script src="src/timer.js"></script>
     <script src="src/artist.js"></script>
@@ -610,9 +554,8 @@
     <script src="src/nav.js"></script>
     <script src="src/searchplist.js"></script>
     <script src="src/reco.js"></script>
-    <script src="src/mood.js"></script>
     <script src="src/Suggestions.js"></script>
-    <script src="src/icon.js"></script>
+    <script src="src/Icon.js"></script>
     <script src="src/login.js"></script>
     <!-- <script src="src/queue.js"></script> -->
   </body>
