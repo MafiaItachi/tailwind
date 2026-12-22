@@ -85,6 +85,8 @@ function toggleLyrics() {
   const open = lyricPanel.style.display === "none";
   lyricPanel.style.display = open ? "block" : "none";
   lyricToggle.setAttribute("aria-pressed", String(open));
+  lyricToggle.title = open ? "Show video" : "Show lyrics";
+  lyricToggle.querySelector("span").textContent = open ? "smart_display" : "lyrics";
   document.getElementById("player").style.display = open ? "none" : "block";
   if (open && lyricTrack) fetchLyrics(...lyricDetails);
   if (!lyricTrack) lyricPanel.textContent = "Play a song to see lyrics.";

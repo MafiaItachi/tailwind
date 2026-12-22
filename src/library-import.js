@@ -23,12 +23,21 @@ async function youtubePages(token, resource, filters) {
   return items;
 }
 
+// Shorts can last up to three minutes. Prefer missing a short song to importing clips.
+function isImportableSong({snippet,contentDetails}) {
+  if (snippet?.categoryId !== "10" || !snippet.title) return false;
+  const duration = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(contentDetails?.duration);
+  if (!duration) return false;
+  const seconds = (+duration[1] || 0)*3600 + (+duration[2] || 0)*60 + (+duration[3] || 0);
+  return seconds > 180 && seconds <= 600 && !/#shorts?\b|\b(?:podcast|full album|interview|reaction|trailer)\b/i.test(snippet.title);
+}
+
 async function importLikes(token) {
-  const videos = await youtubePages(token,"videos",{myRating:"like"});
+  const videos = await youtubePages(token,"videos",{part:"snippet,contentDetails",myRating:"like"});
   const local = JSON.parse(localStorage.getItem("playlist") || "[]");
   const seen = new Set(local.map(song => song.videoId));
   const additions = [];
-  for (const {id,snippet} of videos) {
+  for (const {id,snippet} of videos.filter(isImportableSong)) {
     if (!id || !snippet?.title || seen.has(id)) continue;
     seen.add(id);
     additions.push({videoId:id,videoTitle:snippet.title,channelTitle:snippet.channelTitle});

@@ -248,15 +248,13 @@
                 <button onclick="toggleSection('search');fetchSongsByGenre('sleep')">Sleep</button>
               </div>
             </section>
-            <div class="shuffle">
-              <h1 class="h2">Liked Songs</h1>
-              <button class=" " onclick="playShuffledPlaylist()">
-                <span class="material-symbols-outlined"> shuffle </span>
-              </button>
-            </div>
-            <div id="playlist"></div>
-            <p class="empty-likes">Tap the heart while listening to save a song here.</p>
-            <button class="clear-likes" onclick="if (confirm('Clear all liked songs and stop playback?')) clearPlaylist()">Clear liked songs</button>
+            <section id="collection" hidden>
+              <button class="collection-back" onclick="history.back()">&larr; &nbsp; Playlists</button>
+              <div id="collectionHeader"></div>
+              <div id="playlist"></div>
+              <p class="empty-likes"></p>
+              <button class="clear-likes" onclick="if (confirm('Clear all liked songs and stop playback?')) clearPlaylist()">Clear liked songs</button>
+            </section>
             <div>
               <h1 class="h2">Playlists</h1>
               <div id="urplist"></div>
@@ -369,7 +367,7 @@
                     <div id="track-artist"></div>
                   </div>
                   <button id="addToPlaylistButton" aria-label="Like song" onclick="addToPlaylistFromVideo()">
-                    <span class="material-symbols-outlined">favorite_border</span>
+                    <span class="material-symbols-outlined">favorite</span>
                   </button>
                   <button aria-label="More actions" popovertarget="track-menu">
                     <span class="material-symbols-outlined">more_horiz</span>
@@ -386,9 +384,9 @@
               </div>
               <div class="mini-player-buttons">
                 <div class="tools">
-                  <button id="toggle-lyrics-btn" aria-label="Lyrics" onclick="toggleLyrics()"><span class="material-symbols-outlined">lyrics</span></button>
+                  <button id="toggle-lyrics-btn" aria-pressed="false" aria-label="Lyrics" onclick="toggleLyrics()"><span class="material-symbols-outlined">lyrics</span></button>
                   <button id="repeat-button" aria-label="Repeat" onclick="toggleRepeatMode()"><span class="material-symbols-outlined">repeat</span></button>
-                  <button aria-label="Add to playlist" onclick="showPlaylistsModal()"><span class="material-symbols-outlined">playlist_add</span></button>
+                  <button id="save-track" aria-label="Add to playlist" onclick="showPlaylistsModal()"><span class="material-symbols-outlined">playlist_add</span></button>
                 </div>
                 <div class="ppnbutton">
                   <button
@@ -481,35 +479,22 @@
       </div>
     </div>
 
-    <div id="playlistsModal" class="modal">
-      <div class="modal-content">
-        <div class="modal-header">
-          <button onclick="closePlaylistsModal()">
-            <span class="material-symbols-outlined"> keyboard_arrow_down </span>
-          </button>
-          <h3 class="selectp">SELECT PLAYLIST</h3>
-        </div>
-        <div class="mc2">
-          <input
-            type="text"
-            id="newPlaylistName"
-            placeholder="New Playlist Name"
-          />
-          <button onclick="createPlaylist()">
-            <span class="material-symbols-outlined"> add </span>
-          </button>
-        </div>
-
-        <br />
-        <div id="playlistsContainer"></div>
-      </div>
-    </div>
+    <dialog id="playlistsModal" aria-labelledby="pickerTitle">
+      <header><h2 id="pickerTitle">Add to playlist</h2>
+        <button aria-label="Close" onclick="closePlaylistsModal()">&times;</button>
+      </header>
+      <form onsubmit="event.preventDefault(); createPlaylist()">
+        <input id="newPlaylistName" aria-label="New playlist name" placeholder="New playlist name" required>
+        <button>Create &amp; add</button>
+      </form>
+      <div id="playlistsContainer"></div>
+    </dialog>
 
     <dialog id="accountPanel" aria-labelledby="accountTitle">
       <button class="account-close" aria-label="Close settings" onclick="this.closest('dialog').close()"><span class="material-symbols-outlined">close</span></button>
       <img id="googleProfileImage" src="image/songicon.jpg" alt="" />
       <h2 id="accountTitle">Your library</h2>
-      <p id="accountStatus" role="status">Sign in to import YouTube playlists and liked videos to this device.</p>
+      <p id="accountStatus" role="status">Sign in to import YouTube playlists and liked songs to this device.</p>
       <button id="loginButton" disabled>Connecting to Google...</button>
       <div class="account-actions">
         <button id="syncPlaylistsButton" onclick="document.getElementById('accountPanel').close();syncPlaylists()"><span class="material-symbols-outlined">sync</span>Sync saved playlists</button>

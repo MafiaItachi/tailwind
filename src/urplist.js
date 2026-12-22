@@ -20,310 +20,154 @@ function loadPlaylists() {
     }
 
     savePlaylists(); // Save cleaned data back to localStorage
-    displayAddedSongs();
   }
+  renderCollections();
 }
 
-// Function to show the playlists modal
+const picker = document.getElementById("playlistsModal");
+const detail = document.getElementById("collection");
+let pendingSong;
+
 function showPlaylistsModal() {
-  document.getElementById("playlistsModal").style.display = "block";
+  const video = player?.getVideoData?.();
+  if (!video?.video_id || video.video_id !== currentTrackId() || !video.title) return musicMessage("Play a song first.");
+  pendingSong = {id:video.video_id, title:video.title};
   displayPlaylists();
-
-  // Add Hammer.js to detect swipe gestures
-  var modalContent = document.querySelector(".modal-content");
-  var hammer = new Hammer(modalContent);
-
-  // Listen for swipe down gesture
-  hammer.get("swipe").set({ direction: Hammer.DIRECTION_VERTICAL });
-  hammer.on("swipedown", function () {
-    closePlaylistsModal();
-  });
+  picker.showModal();
 }
 
-// Function to close the playlists modal
 function closePlaylistsModal() {
-  document.getElementById("playlistsModal").style.display = "none";
+  picker.close();
 }
 
-// Function to create a new playlist
+picker.onclose = () => picker.querySelector("form").reset();
+picker.onclick = event => {
+  if (event.target === picker && !picker.matches(":hover")) picker.close();
+};
+
 function createPlaylist() {
-  const playlistName = document.getElementById("newPlaylistName").value;
-  if (playlistName) {
-    if (!playlists[playlistName]) {
-      playlists[playlistName] = [];
-      displayPlaylists();
-      document.getElementById("newPlaylistName").value = "";
-      savePlaylists();
-    } else {
-      alert("Playlist already exists!");
-    }
-  }
+  const name = document.getElementById("newPlaylistName").value.trim();
+  if (!name || name in playlists) return alert("Choose a unique playlist name.");
+  playlists[name] = [];
+  addToYourPlaylist(name);
 }
 
-// Function to display playlists in the modal
-// Function to display playlists in the modal
-function displayPlaylists() {
-  const playlistsContainer = document.getElementById("playlistsContainer");
-  playlistsContainer.innerHTML = "";
-
-  playlistsContainer.className = "playlists-grid"; // Add a grid class for 2-column layout
-
-  for (const playlistName in playlists) {
-    const playlistElement = document.createElement("div");
-    playlistElement.className = "urplist";
-
-    // Create the smaller thumbnail container
-    const playlistThumbnail = document.createElement("div");
-    playlistThumbnail.className = "playlist-thumbnail small";
-
-    // Create a grid for the thumbnails (display up to 4 song thumbnails)
-    const thumbnailGrid = document.createElement("div");
-    thumbnailGrid.className = "thumbnail-grid small"; // Smaller grid for thumbnails
-
-    playlists[playlistName].slice(0, 4).forEach((song) => {
-      const thumbnail = document.createElement("img");
-      thumbnail.src = `https://img.youtube.com/vi/${song.id}/mqdefault.jpg`;
-      thumbnail.alt = song.title;
-      thumbnailGrid.appendChild(thumbnail);
-    });
-
-    playlistThumbnail.appendChild(thumbnailGrid);
-
-    // Create the playlist name element
-    const playlistNameElement = document.createElement("span");
-    playlistNameElement.textContent = playlistName;
-
-    // Create the edit button
-    const editButton = document.createElement("button");
-    editButton.innerHTML =
-      '<span class="material-symbols-outlined">edit</span>';
-    editButton.onclick = function () {
-      editPlaylistName(playlistName);
-    };
-
-    // Append elements in the desired order: thumbnail, name, edit button
-    playlistElement.appendChild(playlistThumbnail);
-    playlistElement.appendChild(playlistNameElement);
-    playlistElement.appendChild(editButton);
-
-    playlistElement.onclick = function () {
-      addToYourPlaylist(playlistName);
-    };
-
-    playlistsContainer.appendChild(playlistElement);
-  }
+function element(tag, cls, text) {
+  const node = document.createElement(tag);
+  node.className = cls;
+  if (text != null) node.textContent = text;
+  return node;
 }
 
-// Function to add the current song to the selected playlist
-function addToYourPlaylist(playlistName) {
-  const currentVideoId = player.getVideoData().video_id;
-  const currentVideoTitle = player.getVideoData().title;
-  if (!playlists[playlistName].find((video) => video.id === currentVideoId)) {
-    playlists[playlistName].push({
-      id: currentVideoId,
-      title: currentVideoTitle,
-    });
-    savePlaylists();
-  }
-  closePlaylistsModal();
-  displayAddedSongs();
+function action(icon, label, handler) {
+  const button = element("button","collection-action");
+  button.setAttribute("aria-label",label);
+  button.append(element("span","material-symbols-outlined",icon));
+  button.onclick = handler;
+  return button;
 }
 
-// Function to display added songs as urplist thumbnails
-function displayAddedSongs() {
-  const playlistDiv = document.getElementById("urplist");
-  playlistDiv.innerHTML = "";
-
-  for (const playlistName in playlists) {
-    if (playlists[playlistName].length > 0) {
-      const playlistThumbnail = document.createElement("div");
-      playlistThumbnail.className = "playlist-thumbnail";
-
-      // Create a grid container for the thumbnails
-      const thumbnailGrid = document.createElement("div");
-      thumbnailGrid.className = "thumbnail-grid";
-
-      // Add click listener to reveal songs list
-      thumbnailGrid.addEventListener("click", function () {
-        revealSongsList(playlistName);
-      });
-      // Add the first 4 song thumbnails
-      playlists[playlistName].slice(0, 4).forEach((song) => {
-        const thumbnail = document.createElement("img");
-        thumbnail.src = `https://img.youtube.com/vi/${song.id}/mqdefault.jpg`;
-        thumbnail.alt = song.title;
-        thumbnailGrid.appendChild(thumbnail);
-      });
-
-      playlistThumbnail.appendChild(thumbnailGrid);
-
-      // Add playlist name and shuffle button
-      const playlistInfo = document.createElement("div");
-      playlistInfo.className = "uplistb";
-      const label = document.createElement("div");
-      const name = document.createElement("h3");
-      name.textContent = playlistName;
-      const count = document.createElement("small");
-      const size = playlists[playlistName].length;
-      count.textContent = size + (size === 1 ? " song" : " songs");
-      label.append(name,count);
-      const shuffle = document.createElement("button");
-      shuffle.setAttribute("aria-label","Shuffle " + playlistName);
-      shuffle.innerHTML = '<span class="material-symbols-outlined">shuffle</span>';
-      shuffle.onclick = () => playShuffledPlaylist(playlistName);
-      playlistInfo.append(label,shuffle);
-      thumbnailGrid.tabIndex = 0;
-      thumbnailGrid.setAttribute("role","button");
-      thumbnailGrid.setAttribute("aria-label","Open " + playlistName);
-      thumbnailGrid.onkeydown = event => {
-        if (event.key === "Enter" || event.key === " ") { event.preventDefault(); thumbnailGrid.click(); }
-      };
-      playlistThumbnail.appendChild(playlistInfo);
-
-      playlistDiv.appendChild(playlistThumbnail);
-    }
-  }
-}
-
-// Function to reveal songs list in a playlist with thumbnails and dropdown controls
-function revealSongsList(playlistName) {
-  const playlistSongs = playlists[playlistName];
-  const playlistDiv = document.getElementById("urplist");
-  playlistDiv.innerHTML = "";
-
-  const containerDiv = document.createElement("div");
-  containerDiv.className = "playlist-container";
-
-  // Playlist Thumbnail Section
-  const playlistThumbnail = document.createElement("div");
-  playlistThumbnail.className = "playlist-thumbnail centered";
-
-  const thumbnailGrid = document.createElement("div");
-  thumbnailGrid.className = "thumbnail-grid";
-
-  playlists[playlistName].slice(0, 4).forEach((song) => {
-    const thumbnail = document.createElement("img");
-    thumbnail.src = `https://img.youtube.com/vi/${song.id}/mqdefault.jpg`;
-    thumbnail.alt = song.title;
-    thumbnailGrid.appendChild(thumbnail);
-  });
-
-  playlistThumbnail.appendChild(thumbnailGrid);
-
-  const playlistInfo = document.createElement("div");
-  playlistInfo.className = "uplistb";
-  const heading = document.createElement("h3");
-  heading.className = "uplfull";
-  heading.textContent = playlistName;
-  playlistInfo.append(heading);
-  for (const [icon, handler] of [["edit",editPlaylistName],["shuffle",playShuffledPlaylist]]) {
-    const button = document.createElement("button");
-    button.setAttribute("aria-label",icon + " playlist");
-    button.innerHTML = '<span class="material-symbols-outlined">' + icon + '</span>';
-    button.onclick = () => handler(playlistName);
-    playlistInfo.append(button);
-  }
-  playlistThumbnail.appendChild(playlistInfo);
-
-  containerDiv.appendChild(playlistThumbnail);
-
-  // Songs List Section
-  const songsListDiv = document.createElement("div");
-  songsListDiv.className = "songs-list";
-  // Hide the specified elements
-  const elementsToHide = [
-    document.querySelector(".mixedforyou"),
-    document.querySelector(".home-songs"),
-    document.querySelector(".backup-restore"),
-    document.querySelector(".h1"),
-    document.querySelector(".shuffle"),
-    document.querySelector(".bookmarklink"),
-    document.getElementById("playlist"),
-  ];
-
-  elementsToHide.forEach((element) => {
-    if (element) {
-      element.classList.add("hidden");
-    }
-  });
-
-  playlistSongs.forEach((song, index) => {
-    const songElement = document.createElement("div");
-    songElement.className = "song";
-
-    // Song Thumbnail and Title
-    const songThumbnail = document.createElement("img");
-    songThumbnail.src = `https://img.youtube.com/vi/${song.id}/mqdefault.jpg`;
-    songThumbnail.alt = song.title;
-
-    const songTitle = document.createElement("div");
-    songTitle.textContent = song.title;
-
-    const listItem = songActions(song.id, "Remove from playlist", () => removeSongFromPlaylist(playlistName, song.id));
-
-    songElement.appendChild(songThumbnail);
-    songElement.appendChild(songTitle);
-    songElement.appendChild(listItem);
-
-    // Play the video on click
-    songElement.addEventListener("click", () => {
-      isShuffleActive = false; // Deactivate shuffle playback
-      playVideo(song.id, playlistSongs.map(item => item.id));
-    });
-
-    songsListDiv.appendChild(songElement);
-  });
-
-  containerDiv.appendChild(songsListDiv);
-
-  // Back Button
-  const backButton = document.createElement("button");
-  backButton.innerHTML = `
-      <div class="cut">
-          <button>
-              <span class="material-symbols-outlined">keyboard_backspace</span>
-          </button>
-          <span>Back</span>
-      </div>
-  `;
-  backButton.onclick = function () {
-    history.back();
-  };
-
-  if (history.state?.view !== "playlist") history.pushState({ view: "playlist" }, "", "#playlist");
-
-  playlistDiv.appendChild(backButton);
-  playlistDiv.appendChild(containerDiv);
-}
-
-//toggle dropdown for like songs as well as playlist(urplist.js)
-// Handle the Back Gesture using popstate
-window.addEventListener("popstate", function (event) {
-  // Check the state to decide what to show
-  if (event.state && event.state.view === "playlist") {
-    // User navigated back to the playlist view
-    // Keep current state logic here if needed
+function art(songs, liked) {
+  const cover = element("span","collection-art");
+  if (liked || !songs.length) {
+    cover.append(element("span","material-symbols-outlined",liked ? "favorite" : "queue_music"));
   } else {
-    // Show the default view and reveal all elements
-    const elementsToReveal = [
-      document.querySelector(".mixedforyou"), // Assuming 'mixedforyou' is the ID of the element
-      document.querySelector(".home-songs"),
-      document.querySelector(".backup-restore"),
-      document.querySelector(".h1"),
-      document.querySelector(".shuffle"),
-      document.querySelector(".bookmarklink"),
-      document.getElementById("playlist"),
-    ];
-
-    elementsToReveal.forEach((element) => {
-      if (element) {
-        element.classList.remove("hidden");
-      }
-    });
-
-    displayAddedSongs();
+    for (const song of songs.slice(0,4)) {
+      const img = document.createElement("img");
+      img.alt = "";
+      img.loading = "lazy";
+      img.src = "https://img.youtube.com/vi/" + song.id + "/mqdefault.jpg";
+      cover.append(img);
+    }
   }
-});
+  return cover;
+}
+
+function caption(title, size) {
+  const label = element("span","collection-label");
+  label.append(element("strong","",title),element("small","",size + (size === 1 ? " song" : " songs")));
+  return label;
+}
+
+function displayPlaylists() {
+  const list = document.getElementById("playlistsContainer");
+  list.replaceChildren();
+  for (const [name,songs] of Object.entries(playlists)) {
+    const row = element("div","picker-row");
+    const add = element("button","picker-add");
+    add.disabled = songs.some(song => song.id === pendingSong.id);
+    add.append(art(songs,false), caption(name,songs.length),
+      element("span","material-symbols-outlined",add.disabled ? "check" : "add"));
+    add.onclick = () => addToYourPlaylist(name);
+    row.append(add,action("edit","Rename " + name,()=>editPlaylistName(name)));
+    list.append(row);
+  }
+}
+
+function addToYourPlaylist(name) {
+  if (!playlists[name].some(song => song.id === pendingSong.id)) playlists[name].push(pendingSong);
+  savePlaylists();
+  picker.close();
+  renderCollections();
+  musicMessage("Added to " + name);
+}
+
+function openCollection(name) {
+  history.pushState({view:"playlist",name}, "", "#playlist");
+  renderCollections();
+  document.querySelector(".faded").scrollTop = 0;
+  detail.querySelector("button").focus({preventScroll:true});
+}
+
+function renderCollections() {
+  updateTrackActions();
+  const likes = JSON.parse(localStorage.getItem("playlist") || "[]");
+  const shelf = document.getElementById("urplist");
+  const list = document.getElementById("playlist");
+  list.replaceChildren();
+  shelf.replaceChildren();
+  const state = history.state;
+  detail.hidden = state?.view !== "playlist" || (state.name != null && !Object.hasOwn(playlists,state.name));
+  if (detail.hidden) {
+    for (const [key,songs] of [[null,likes],...Object.entries(playlists)]) {
+      const title = key ?? "Liked Songs";
+      const card = element("div","collection-card");
+      const open = element("button","collection-open");
+      open.append(art(songs,key === null),caption(title,songs.length));
+      open.onclick = () => openCollection(key);
+      card.append(open);
+      if (songs.length) card.append(action("shuffle","Shuffle " + title,()=>playShuffledPlaylist(key ?? undefined)));
+      shelf.append(card);
+    }
+    return;
+  }
+
+  const key = state.name;
+  const liked = key == null;
+  const songs = liked ? likes : playlists[key];
+  const header = document.getElementById("collectionHeader");
+  header.replaceChildren(art(songs,liked),caption(key ?? "Liked Songs",songs.length));
+  if (!liked) header.append(action("edit","Rename playlist",()=>editPlaylistName(key)));
+  if (songs.length) header.append(action("shuffle","Shuffle songs",()=>playShuffledPlaylist(key ?? undefined)));
+  detail.querySelector(".clear-likes").hidden = !liked;
+  detail.querySelector(".empty-likes").textContent = liked ? "Tap the heart while listening to save a song here." : "Use Add to playlist in the player to save songs here.";
+  const ids = songs.map(song=>liked ? song.videoId : song.id);
+  songs.forEach((song,index)=>{
+    const id = ids[index];
+    const row = element("div","track-row");
+    const play = element("button","track-play");
+    play.append(art([{id}],false),element("span","track-name",liked ? song.videoTitle : song.title));
+    play.onclick = () => {
+      isShuffleActive = false;
+      playVideo(id,ids.slice());
+    };
+    row.append(play,liked ? songActions(id,"Remove from likes",()=>removeFromPlaylist(index))
+      : songActions(id,"Remove from playlist",()=>removeSongFromPlaylist(key,id)));
+    list.append(row);
+  });
+}
+
+window.addEventListener("popstate",renderCollections);
 
 let isShuffleActive = false; // Tracks whether shuffle playback is active
 
@@ -358,18 +202,19 @@ function removeSongFromPlaylist(playlistName, songId) {
   });
 
   savePlaylists(); // Update localStorage
-  revealSongsList(playlistName); // Refresh the song list view
+  renderCollections(); // Refresh the song list view
 }
 
 function editPlaylistName(oldName) {
-  const newName = prompt("Enter the new name for the playlist:", oldName);
+  const newName = prompt("Enter the new name for the playlist:", oldName)?.trim();
   if (newName && newName !== oldName) {
     if (!playlists[newName]) {
       playlists[newName] = playlists[oldName]; // Copy the songs to the new playlist
       delete playlists[oldName]; // Remove the old playlist
       savePlaylists();
-      displayPlaylists();
-      alert(`Playlist renamed to "${newName}"`);
+      if (history.state?.name === oldName) history.replaceState({view:"playlist",name:newName},"");
+      if (picker.open) displayPlaylists();
+      renderCollections();
     } else {
       alert("A playlist with that name already exists!");
     }

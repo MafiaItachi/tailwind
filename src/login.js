@@ -39,7 +39,7 @@ async function importAccount(response) {
     return;
   }
   const token = response.access_token;
-  accountStatus.textContent = "Importing liked videos and playlists...";
+  accountStatus.textContent = "Importing liked songs and playlists...";
   loginButton.textContent = "Importing...";
   fetch("https://www.googleapis.com/oauth2/v1/userinfo", {
     headers:{Authorization:"Bearer " + token},cache:"no-store"
@@ -52,7 +52,7 @@ async function importAccount(response) {
   const [likes, lists] = await Promise.allSettled([importLikes(token),importPlaylists(token)]);
   displaySavedPlaylists();
   const summary = [
-    likes.status === "fulfilled" ? "New likes: " + likes.value : "Likes import failed.",
+    likes.status === "fulfilled" ? "New liked songs: " + likes.value : "Likes import failed.",
     lists.status === "fulfilled" ? "New playlists: " + lists.value.count : "Playlist import failed.",
     lists.value?.skipped ? "Unavailable playlists: " + lists.value.skipped : "",
     [likes,lists].some(r => r.status === "rejected") ? "Check YouTube permissions and try again." : ""
@@ -75,7 +75,7 @@ function setupGoogle() {
       error_callback:error => loginReady(error.type === "popup_failed_to_open"
         ? "Allow pop-ups for this site, then try again." : "Sign-in closed. You can try again.")
     });
-    loginReady("Import your YouTube playlists and liked videos to this device.");
+    loginReady("Import your YouTube playlists and liked songs to this device.");
     loginButton.onclick = () => {
       loginButton.disabled = true;
       accountStatus.textContent = "Continue in the Google window.";

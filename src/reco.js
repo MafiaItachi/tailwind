@@ -87,7 +87,7 @@ function buildMix(likes, videos, current, day) {
       if ((row.artist && count >= cap) || blocked.test(row.title)) continue;
       const title = truncateTitle(row.title);
       if (result.some(item=>item.id === row.id || getSimilarity(item.title,title)>0.8)) continue;
-      result.push({id:row.id,title});
+      result.push({id:row.id,title,fullTitle:row.title});
       counts.set(row.artist,count+1);
     }
   }
@@ -103,7 +103,7 @@ function recommendSimilarSongs(videoId) {
   const mix = buildMix(likes,catalog,videoId,Math.floor(Date.now()/86400000));
   const ids = mix.map(song=>song.id);
   const shelf = document.getElementById("recommendations");
-  shelf.replaceChildren(...mix.map(({id,title})=>{
+  shelf.replaceChildren(...mix.map(({id,fullTitle})=>{
     const card = document.createElement("button");
     card.className = "video-container";
     const image = document.createElement("img");
@@ -111,7 +111,7 @@ function recommendSimilarSongs(videoId) {
     image.alt = "";
     image.src = "https://img.youtube.com/vi/" + id + "/mqdefault.jpg";
     const label = document.createElement("div");
-    label.textContent = title;
+    label.textContent = fullTitle;
     card.append(image,label);
     card.onclick = () => playVideo(id,ids);
     return card;

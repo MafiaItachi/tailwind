@@ -18,6 +18,7 @@ function toggleRepeatMode() {
 // Function to update the repeat button's appearance
 function updateRepeatModeButton() {
   const repeatButton = document.getElementById("repeat-button"); // Replace with your button's ID
+  repeatButton.setAttribute("aria-pressed",String(repeatMode === "repeat-one"));
   if (repeatMode === "repeat-one") {
     repeatButton.innerHTML =
       '<span class="material-symbols-outlined">repeat_one</span>';
@@ -339,6 +340,7 @@ function clearPlaylist() {
   currentVideoIndex = 0;
   clearPlaybackTimers();
   playback.ids = [];
+  updateTrackActions();
   stopProgressInterval();
   if (playback.ready) {
     player.stopVideo();
@@ -440,16 +442,32 @@ function hideMiniPlayer() {
   var miniPlayer = document.getElementById("mini-player");
   miniPlayer.classList.remove("expanded");
 }
-//like button
+function updateTrackActions(id = currentTrackId()) {
+  const heart = document.getElementById("addToPlaylistButton");
+  const save = document.getElementById("save-track");
+  const liked = !!id && JSON.parse(localStorage.getItem("playlist") || "[]").some(song => song.videoId === id);
+  const saved = !!id && Object.values(playlists).some(list => list.some(song => song.id === id));
+  heart.disabled = save.disabled = !id;
+  heart.setAttribute("aria-pressed",String(liked));
+  heart.title = liked ? "Remove from Liked Songs" : "Like song";
+  heart.setAttribute("aria-label",heart.title);
+  save.dataset.saved = String(saved);
+  save.querySelector("span").textContent = saved ? "playlist_add_check" : "playlist_add";
+  save.title = saved ? "Saved in a playlist. Add to another" : "Add to playlist";
+  save.setAttribute("aria-label",save.title);
+}
+
+
 function addToPlaylistFromVideo() {
   const video = player?.getVideoData?.();
-  if (!video?.video_id || !video.title) return musicMessage("Play a song first.");
+  if (!video?.video_id || video.video_id !== currentTrackId() || !video.title) return musicMessage("Play a song first.");
   const likes = JSON.parse(localStorage.getItem("playlist") || "[]");
-  if (likes.some(item => item.videoId === video.video_id)) return musicMessage("Already in Liked Songs.");
-  likes.push({videoId:video.video_id, videoTitle:video.title,channelTitle:video.author});
-  localStorage.setItem("playlist",JSON.stringify(likes));
+  const remaining = likes.filter(item => item.videoId !== video.video_id);
+  const removing = remaining.length !== likes.length;
+  if (!removing) remaining.push({videoId:video.video_id,videoTitle:video.title,channelTitle:video.author});
+  localStorage.setItem("playlist",JSON.stringify(remaining));
   displayPlaylist();
-  musicMessage("Added to Liked Songs.");
+  musicMessage(removing ? "Removed from Liked Songs." : "Added to Liked Songs.");
 }
 
 function extractPlaylistId(playlistLink) {
@@ -465,6 +483,7 @@ function extractPlaylistId(playlistLink) {
 
 //mini player
 function updateVideoTitleAndThumbnail(title, videoId) {
+  updateTrackActions(videoId);
   // Find the video title and thumbnail elements in your controls
   var videoTitleElement = document.querySelector(".video-title");
   var videoThumbnailElement = document.querySelector(".video-thumbnail");
