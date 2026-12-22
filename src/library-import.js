@@ -32,17 +32,48 @@ function isImportableSong({snippet,contentDetails}) {
   return seconds > 180 && seconds <= 600 && !/#shorts?\b|\b(?:podcast|full album|interview|reaction|trailer)\b/i.test(snippet.title);
 }
 
-async function importLikes(token) {
+// Legacy builds appended local likes and whole YouTube batches to the same array.
+// Keep the order inside the imported batch. Only move subsequent local likes ahead.
+function orderExistingLikes(local, videos) {
+  const remoteIds = new Set(videos.map(video => video.id));
+  const recent = local.filter(song => song.likeSource);
+  const legacy = local.filter(song => !song.likeSource);
+  const first = legacy.findIndex(song => remoteIds.has(song.videoId));
+  const last = legacy.findLastIndex(song => remoteIds.has(song.videoId));
+  const ordered = first < 0 ? legacy : [
+    ...legacy.slice(last + 1).reverse(),
+    ...legacy.slice(first,last + 1),
+    ...legacy.slice(0,first)
+  ];
+  return recent.concat(ordered.map(song => ({...song,likeSource:remoteIds.has(song.videoId) ? "youtube" : "local"})));
+}
+
+function saveLocalLike(song) {
+  const likes = JSON.parse(localStorage.getItem("playlist") || "[]");
+  if (likes.some(item => item.videoId === song.videoId)) return;
+  likes.unshift({...song,likeSource:"local"});
+  localStorage.setItem("playlist",JSON.stringify(likes));
+  displayPlaylist();
+}
+
+async function importLikes(token, automatic = false) {
   const videos = await youtubePages(token,"videos",{part:"snippet,contentDetails",myRating:"like"});
   const local = JSON.parse(localStorage.getItem("playlist") || "[]");
   const seen = new Set(local.map(song => song.videoId));
   const additions = [];
+  // Background refresh must not undo a local unlike.
+  const previous = new Set(automatic ? JSON.parse(localStorage.getItem('youtubeLikeIds') || '[]') : []);
   for (const {id,snippet} of videos.filter(isImportableSong)) {
-    if (!id || !snippet?.title || seen.has(id)) continue;
+    if (!id || !snippet?.title || seen.has(id) || previous.has(id)) continue;
     seen.add(id);
-    additions.push({videoId:id,videoTitle:snippet.title,channelTitle:snippet.channelTitle});
+    additions.push({likeSource:"youtube",videoId:id,videoTitle:snippet.title,channelTitle:snippet.channelTitle});
   }
-  if (additions.length) localStorage.setItem("playlist",JSON.stringify([...local,...additions]));
+  if (additions.length || local.some(song => !song.likeSource)) {
+    const existing = orderExistingLikes(local,videos);
+    localStorage.setItem("playlist",JSON.stringify([...additions,...existing]));
+  }
+  localStorage.setItem("youtubeLikeIds",JSON.stringify(videos.filter(isImportableSong).map(v=>v.id)));
+  localStorage.setItem("youtubeLikesImported","1");
   displayPlaylist();
   return additions.length;
 }

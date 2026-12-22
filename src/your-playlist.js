@@ -90,7 +90,7 @@ async function syncPlaylists() {
 
     let updatedSongs;
     try { updatedSongs = await fetchAllPlaylistSongs(playlistId,true); }
-    catch { musicMessage("Sync interrupted. Existing playlists are preserved."); return; }
+    catch { throw new Error("Playlist sync failed"); }
     if (!updatedSongs || updatedSongs.length === 0) {
       console.warn(`No songs found for playlist: ${playlistKey}`);
       continue;
@@ -125,7 +125,8 @@ async function syncPlaylists() {
   localStorage.setItem("playlists", JSON.stringify(playlists));
 
   displaySavedPlaylists(); // Refresh UI
-  showAlert(`${syncCount} new songs synced across all playlists.`);
+  loadPlaylists();
+  return syncCount;
 }
 
 

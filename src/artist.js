@@ -103,7 +103,7 @@ function fetchChannelDetailsAndDisplay(artist, artistDiv) {
 }
 
 async function artistSongs(channelId) {
-  return rememberVideos(await musicData("search",{type:"video",channelId,videoEmbeddable:"true",maxResults:50}));
+  return rememberVideos(await searchTracks({channelId,maxResults:50}));
 }
 
 async function loadFavoriteArtistSongs(channelId, artist) {

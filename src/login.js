@@ -6,6 +6,76 @@ const loginButton = document.getElementById("loginButton");
 const accountStatus = document.getElementById("accountStatus");
 const googleScript = document.querySelector('script[src*="accounts.google.com/gsi"]');
 let googleClient;
+let sessionToken;
+let expiresAt = 0;
+let syncing = false;
+const syncButton = document.getElementById("syncPlaylistsButton");
+
+// Reuse an active grant on resume. On reload, ask Google only for existing consent.
+let autoPending = false;
+let lastAutoSync = 0;
+function autoSyncLikes() {
+  const returning = localStorage.getItem("youtubeLikesImported") || localStorage.getItem("profileImageUrl");
+  if (!googleClient || !returning || document.hidden ||
+      autoPending || loginButton.disabled || Date.now()-lastAutoSync < 60000) return;
+  autoPending = true;
+  lastAutoSync = Date.now();
+  const retry = () => {
+    autoPending = false;
+    if (!loginButton.disabled) accountStatus.textContent = "Automatic sync paused. Sign in to refresh liked songs.";
+  };
+  const refresh = async response => {
+    if (!response.access_token || response.error || loginButton.disabled) return retry();
+    sessionToken = response.access_token;
+    if (response.expires_in) expiresAt = Date.now() + Math.max(0,Number(response.expires_in)-60)*1000;
+    try {
+      const count = await importLikes(sessionToken,true);
+      if (!loginButton.disabled) accountStatus.textContent = count
+        ? "New liked songs: " + count : "Liked Songs is up to date.";
+    } catch (error) {
+      if (error.status === 401) expiresAt = 0;
+      retry();
+    } finally { autoPending = false; }
+  };
+  if (sessionToken && Date.now() < expiresAt) return refresh({access_token:sessionToken});
+  try {
+    const client = google.accounts.oauth2.initTokenClient({
+      client_id:CLIENT_IDe,scope:"https://www.googleapis.com/auth/youtube.readonly",
+      prompt:"none",callback:refresh,error_callback:retry
+    });
+    client.requestAccessToken();
+  } catch { retry(); }
+}
+
+document.addEventListener?.("visibilitychange",autoSyncLikes);
+window.addEventListener?.("pageshow",autoSyncLikes);
+
+async function finishSync(token) {
+  accountStatus.textContent = "Syncing your library...";
+  const [likes, lists] = await Promise.allSettled([
+    token ? importLikes(token) : null, syncPlaylists()
+  ]);
+  if (likes.reason?.status === 401) expiresAt = 0;
+  const summary = [
+    !token ? "Sign in to sync likes." : likes.status === "fulfilled"
+      ? "New liked songs: " + likes.value + "." : "Likes sync failed. Sign in and retry.",
+    lists.status === "fulfilled" ? "New playlist tracks: " + lists.value + "." : "Saved playlist sync failed."
+  ].join(" ");
+  loginReady(summary,token ? "Import again with Google" : "Sign in with Google");
+  if (!accountPanel.open) musicMessage(summary);
+}
+
+function syncLibrary() {
+  syncing = true;
+  syncButton.disabled = loginButton.disabled = true;
+  if (sessionToken && Date.now() < expiresAt) return finishSync(sessionToken);
+  if (!googleClient || !(localStorage.getItem("youtubeLikesImported") || localStorage.getItem("profileImageUrl") || localStorage.getItem("playlist") || sessionToken)) {
+    return finishSync(null);
+  }
+  accountStatus.textContent = "Continue in the Google window to sync likes.";
+  try { googleClient.requestAccessToken(); }
+  catch { loginReady("Could not open Google sign-in. Please try again."); }
+}
 
 function togglePopup() {
   if (accountPanel.open) accountPanel.close();
@@ -30,7 +100,8 @@ showAvatar(localStorage.getItem("profileImageUrl"));
 function loginReady(message, label = "Sign in with Google") {
   accountStatus.textContent = message;
   loginButton.textContent = label;
-  loginButton.disabled = false;
+  syncing = false;
+  syncButton.disabled = loginButton.disabled = false;
 }
 
 async function importAccount(response) {
@@ -39,6 +110,9 @@ async function importAccount(response) {
     return;
   }
   const token = response.access_token;
+  sessionToken = token;
+  expiresAt = Date.now() + Math.max(0,Number(response.expires_in) - 60) * 1000;
+  if (syncing) return finishSync(token);
   accountStatus.textContent = "Importing liked songs and playlists...";
   loginButton.textContent = "Importing...";
   fetch("https://www.googleapis.com/oauth2/v1/userinfo", {
@@ -76,8 +150,9 @@ function setupGoogle() {
         ? "Allow pop-ups for this site, then try again." : "Sign-in closed. You can try again.")
     });
     loginReady("Import your YouTube playlists and liked songs to this device.");
+    autoSyncLikes();
     loginButton.onclick = () => {
-      loginButton.disabled = true;
+      syncButton.disabled = loginButton.disabled = true;
       accountStatus.textContent = "Continue in the Google window.";
       try { googleClient.requestAccessToken(); }
       catch { loginReady("Could not open Google sign-in. Please try again."); }

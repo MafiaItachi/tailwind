@@ -32,7 +32,7 @@ test("likes are paginated, merged by ID and safe to import twice",async()=>{
   store.set("playlist",JSON.stringify([{videoId:"a",videoTitle:"Local"}]));
   assert.equal(await app.importLikes("fixture"),2);
   assert.equal(await app.importLikes("fixture"),0);
-  assert.deepEqual(JSON.parse(store.get("playlist")).map(x=>x.videoTitle),["Local","New","Third"]);
+  assert.deepEqual(JSON.parse(store.get("playlist")).map(x=>x.videoTitle),["New","Third","Local"]);
 });
 
 test("failed second page leaves existing likes unchanged",async()=>{
@@ -63,4 +63,79 @@ test("likes import skips clips, long videos, missing durations and non-music",as
   const {app,store}=setup(()=>({items}));
   assert.equal(await app.importLikes("fixture"),2);
   assert.deepEqual(JSON.parse(store.get("playlist")).map(song=>song.videoId),["1","2"]);
+});
+
+test("legacy 101-song order, new local likes and repeated YouTube sync",async()=>{
+  const video = id=>({id:String(id),snippet:{title:"Song "+id,categoryId:"10"},contentDetails:{duration:"PT4M"}});
+  const ids = Array.from({length:101},(_,i)=>String(i));
+  const remote = ids.slice(6,100).map(video);
+  const {app,store}=setup(()=>({items:remote}));
+  store.set("playlist",JSON.stringify(ids.map(videoId=>({videoId}))));
+  const order = ()=>JSON.parse(store.get("playlist")).map(song=>song.videoId);
+  const expected = ["100",...ids.slice(6,100),...ids.slice(0,6)];
+  assert.equal(await app.importLikes("fixture"),0);
+  assert.deepEqual(order(),expected);
+  app.saveLocalLike({videoId:"101"});
+  app.saveLocalLike({videoId:"101"});
+  assert.deepEqual(order(),["101",...expected]);
+  remote.unshift(video(103),video(102));
+  assert.equal(await app.importLikes("fixture"),2);
+  assert.equal(await app.importLikes("fixture"),0);
+  assert.deepEqual(order(),["103","102","101",...expected]);
+});
+
+test("Sync requests Google access after reload and reuses the active session",async()=>{
+  const {app,store}=setup(()=>({items:[{id:"fresh",snippet:{title:"Song",categoryId:"10"},contentDetails:{duration:"PT4M"}}]}));
+  store.set("playlist",JSON.stringify([{videoId:"old"}]));
+  let requests=0, syncs=0, callback;
+  const controls={};
+  app.document={
+    getElementById:id=>controls[id]??={open:true,addEventListener(){}},
+    querySelectorAll:()=>[],querySelector:()=>null
+  };
+  app.window=app;
+  app.google={accounts:{oauth2:{initTokenClient(options){
+    callback=options.callback;
+    return {requestAccessToken(){requests++}};
+  }}}};
+  app.syncPlaylists=async()=>{syncs++;return 2};
+  vm.runInContext(fs.readFileSync(path.join(__dirname,"../src/login.js"),"utf8"),app);
+  app.syncLibrary();
+  assert.equal(requests,1);
+  await callback({access_token:"fixture",expires_in:3600});
+  assert.equal(JSON.parse(store.get("playlist"))[0].videoId,"fresh");
+  assert.match(controls.accountStatus.textContent,/New liked songs: 1/);
+  await app.syncLibrary();
+  assert.equal(requests,1);
+  assert.equal(syncs,2);
+  assert.match(controls.accountStatus.textContent,/New liked songs: 0/);
+  assert.equal(controls.syncPlaylistsButton.disabled,false);
+  assert.ok(!JSON.stringify([...store]).includes("fixture"));
+});
+
+test("returning Google session syncs likes first and respects local removals",async()=>{
+  const {app,store}=setup(()=>({items:["new","removed"].map(id=>({
+    id,snippet:{title:id,categoryId:"10"},contentDetails:{duration:"PT4M"}
+  }))}));
+  store.set("youtubeLikesImported","1");
+  store.set("youtubeLikeIds",'["removed"]');
+  store.set("playlist",'[{"videoId":"old"}]');
+  let silent, calls=0;
+  const controls={};
+  app.document={getElementById:id=>controls[id]??={addEventListener(){}},querySelectorAll:()=>[],querySelector:()=>null};
+  app.window=app;
+  app.google={accounts:{oauth2:{initTokenClient(options){
+    return {requestAccessToken(){calls++;silent=options}};
+  }}}};
+  vm.runInContext(fs.readFileSync(path.join(__dirname,"../src/login.js"),"utf8"),app);
+  assert.equal(silent.prompt,"none");
+  await silent.callback({access_token:"fixture",expires_in:3600});
+  assert.deepEqual(JSON.parse(store.get("playlist")).map(s=>s.videoId),["new","old"]);
+  app.autoSyncLikes();
+  assert.equal(calls,1);
+  vm.runInContext("expiresAt=0;lastAutoSync=0;autoSyncLikes()",app);
+  silent.error_callback({type:"popup_failed_to_open"});
+  assert.match(controls.accountStatus.textContent,/paused/);
+  assert.equal(controls.loginButton.disabled,false);
+  assert.equal(calls,2);
 });

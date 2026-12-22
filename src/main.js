@@ -174,14 +174,6 @@ function downloadCurrentSong() {
   }
 }
 
-var addTopic = true; // Restrict song searches to the music category.
-// Function to toggle the addTopic state and update the button text
-function toggleTopic() {
-  addTopic = !addTopic; // Toggle the state
-  toggleButtonText(); // Change the button text
-  search(); // Perform a search after toggling
-}
-
 function clearSearchResults() {
   searchVersion++;
   cancelSuggestions();
@@ -212,18 +204,7 @@ function showToggleButton() {
 }
 
 function addToPlaylist(videoId, videoTitle) {
-  var playlist = localStorage.getItem("playlist");
-  playlistItems = playlist ? JSON.parse(playlist) : [];
-
-  playlistItems.push({
-    videoId: videoId,
-    videoTitle: videoTitle,
-    channelTitle: catalog.get(videoId)?.snippet.channelTitle,
-  });
-
-  localStorage.setItem("playlist", JSON.stringify(playlistItems));
-
-  displayPlaylist();
+  saveLocalLike({videoId,videoTitle,channelTitle:catalog.get(videoId)?.snippet.channelTitle});
 }
 
 // search results
@@ -245,7 +226,7 @@ function displayResults(response) {
     var thumbnailUrl = video.snippet.thumbnails.medium.url;
 
     // Create a result-item container
-    var div = document.createElement("div");
+    var div = document.createElement("button");
     div.className = "result-item";
     div.addEventListener(
       "click",
@@ -260,6 +241,8 @@ function displayResults(response) {
     var thumbnailImg = document.createElement("img");
     thumbnailImg.src = thumbnailUrl;
     thumbnailImg.className = "thumbnail";
+    thumbnailImg.alt = "";
+    thumbnailImg.loading = "lazy";
 
     // Create and append the details section
     var detailsDiv = document.createElement("div");
@@ -464,9 +447,12 @@ function addToPlaylistFromVideo() {
   const likes = JSON.parse(localStorage.getItem("playlist") || "[]");
   const remaining = likes.filter(item => item.videoId !== video.video_id);
   const removing = remaining.length !== likes.length;
-  if (!removing) remaining.push({videoId:video.video_id,videoTitle:video.title,channelTitle:video.author});
-  localStorage.setItem("playlist",JSON.stringify(remaining));
-  displayPlaylist();
+  if (removing) {
+    localStorage.setItem("playlist",JSON.stringify(remaining));
+    displayPlaylist();
+  } else {
+    saveLocalLike({videoId:video.video_id,videoTitle:video.title,channelTitle:video.author});
+  }
   musicMessage(removing ? "Removed from Liked Songs." : "Added to Liked Songs.");
 }
 
@@ -554,17 +540,7 @@ function getCurrentVideoId() {
   }
   return null;
 }
-function toggleButtonText() {
-  var toggleButton = document.getElementById("toggleTopic");
-  if (addTopic) {
-    toggleButton.innerHTML =
-      '<span class="material-symbols-outlined">videocam</span>';
-  } else {
-    toggleButton.innerHTML =
-      '<span class="material-symbols-outlined">music_video</span>';
-  }
-}
-toggleButtonText();
+
 
 function showAlert(message) {
   var modal = document.getElementById("radixAlert");

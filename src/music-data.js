@@ -56,6 +56,34 @@ function musicMessage(message) {
   musicMessage.timeout = setTimeout(() => el.textContent = "", 4500);
 }
 
+// Keep clips and repeated uploads out of both the visible results and playback queue.
+function musicMatches(items) {
+  const seen = new Set();
+  return items.filter(({snippet})=>{
+    if (!snippet?.title || (snippet.liveBroadcastContent && snippet.liveBroadcastContent !== "none")) return false;
+    const title = decodeMusicTitle(snippet.title);
+    if (/#shorts?|\b(shorts|viral|reaction|gameplay|trailer|podcast|interview|challenge|tutorial|walkthrough|review|news|full album|teaser)\b/i.test(title)) return false;
+    const key = title.toLowerCase().replace(/[(\[][^)\]]*(?:official|lyrics?|audio|visualizer)[^)\]]*[)\]]/g,"").replace(/[^\p{L}\p{N}]/gu,"");
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+async function searchTracks(params) {
+  const items = await musicData("search",{...params,type:"video",videoEmbeddable:"true",videoCategoryId:"10"});
+  const candidates = musicMatches(items);
+  if (!candidates.length) return [];
+  const details = await musicData("videos",{part:"contentDetails",id:candidates.map(v=>v.id.videoId).join(",")});
+  const playable = new Set(details.filter(v=>{
+    const duration = /^PT(?:(\d+)M)?(?:(\d+)S)?$/.exec(v.contentDetails?.duration);
+    if (!duration) return false;
+    const seconds = Number(duration[1] || 0)*60 + Number(duration[2] || 0);
+    return seconds > 180 && seconds <= 600;
+  }).map(v=>v.id));
+  return candidates.filter(v=>playable.has(v.id.videoId));
+}
+
 let searchVersion = 0;
 async function search(kind = "video") {
   const input = document.getElementById("searchInput");
@@ -72,11 +100,12 @@ async function search(kind = "video") {
     button.setAttribute("aria-pressed",String(button.dataset.kind === kind)));
   results.textContent = "Searching...";
   try {
-    const items = await musicData("search", {q,type:kind,maxResults:25,
-      ...(kind === "video" ? {videoEmbeddable:"true", ...(addTopic ? {videoCategoryId:"10"} : {})} : {})});
+    const items = kind === "video"
+      ? await searchTracks({q,maxResults:50})
+      : musicMatches(await musicData("search",{q,type:kind,maxResults:25,topicId:"/m/04rlf"}));
     if (version !== searchVersion) return;
     results.replaceChildren();
-    if (!items.length) { results.textContent = "No matches. Try a different search."; return; }
+    if (!items.length) { results.textContent = "No music matches. Try a different title or artist."; return; }
     if (kind === "playlist") return displayPlaylistResults({items});
     if (kind === "channel") {
       for (const item of items) {
@@ -96,8 +125,7 @@ async function search(kind = "video") {
     }
     const videos = rememberVideos(items);
     displayResults({items:videos});
-    const top = videos[0]?.snippet;
-    if (top) displayArtistChannel(top.channelTitle,top.channelId,top.thumbnails.medium.url);
+
   } catch (error) {
     if (version === searchVersion) results.textContent = error.message === quotaMessage ? quotaMessage : "Couldn't load results. Try again later.";
   }

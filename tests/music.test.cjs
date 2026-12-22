@@ -96,3 +96,21 @@ test('stalled seek returns to last good time, then retries once at most',()=>{
   assert.deepEqual(played,['a','a']);
   assert.equal(timers.size,0);
 });
+
+test('song search filters Shorts, repeated titles and long uploads before playback',async()=>{
+  const app=load('music-data.js',{decodeMusicTitle:t=>t});
+  app.musicData=async(endpoint,params)=>{
+    if(endpoint==='search'){
+      assert.equal(params.videoCategoryId,'10');
+      assert.equal(params.videoEmbeddable,'true');
+      return ['Dance #shorts','Theme (Official Audio)','Theme','Game trailer','Clip','DJ Set'].map((title,i)=>({
+        id:{videoId:String(i)},snippet:{title}
+      }));
+    }
+    assert.equal(params.id,'1,4,5');
+    return ['PT4M','PT40S','PT1H'].map((duration,i)=>({id:['1','4','5'][i],contentDetails:{duration}}));
+  };
+  const results=await app.searchTracks({q:'game'});
+  assert.equal(results.length,1);
+  assert.equal(results[0].id.videoId,'1');
+});
