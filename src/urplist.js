@@ -160,12 +160,24 @@ function displayAddedSongs() {
       // Add playlist name and shuffle button
       const playlistInfo = document.createElement("div");
       playlistInfo.className = "uplistb";
-      playlistInfo.innerHTML = `
-        <h3 class="uplfull">${playlistName}</h3>
-        <button onclick="playShuffledPlaylist('${playlistName}')">
-          <span class="material-symbols-outlined">shuffle</span>
-        </button>
-      `;
+      const label = document.createElement("div");
+      const name = document.createElement("h3");
+      name.textContent = playlistName;
+      const count = document.createElement("small");
+      const size = playlists[playlistName].length;
+      count.textContent = size + (size === 1 ? " song" : " songs");
+      label.append(name,count);
+      const shuffle = document.createElement("button");
+      shuffle.setAttribute("aria-label","Shuffle " + playlistName);
+      shuffle.innerHTML = '<span class="material-symbols-outlined">shuffle</span>';
+      shuffle.onclick = () => playShuffledPlaylist(playlistName);
+      playlistInfo.append(label,shuffle);
+      thumbnailGrid.tabIndex = 0;
+      thumbnailGrid.setAttribute("role","button");
+      thumbnailGrid.setAttribute("aria-label","Open " + playlistName);
+      thumbnailGrid.onkeydown = event => {
+        if (event.key === "Enter" || event.key === " ") { event.preventDefault(); thumbnailGrid.click(); }
+      };
       playlistThumbnail.appendChild(playlistInfo);
 
       playlistDiv.appendChild(playlistThumbnail);
@@ -200,15 +212,17 @@ function revealSongsList(playlistName) {
 
   const playlistInfo = document.createElement("div");
   playlistInfo.className = "uplistb";
-  playlistInfo.innerHTML = `
-      <h3 class="uplfull">${playlistName}</h3>
-      <button onclick="editPlaylistName('${playlistName}')">
-          <span class="material-symbols-outlined">edit</span>
-      </button>
-      <button onclick="playShuffledPlaylist('${playlistName}')">
-          <span class="material-symbols-outlined">shuffle</span>
-      </button>
-  `;
+  const heading = document.createElement("h3");
+  heading.className = "uplfull";
+  heading.textContent = playlistName;
+  playlistInfo.append(heading);
+  for (const [icon, handler] of [["edit",editPlaylistName],["shuffle",playShuffledPlaylist]]) {
+    const button = document.createElement("button");
+    button.setAttribute("aria-label",icon + " playlist");
+    button.innerHTML = '<span class="material-symbols-outlined">' + icon + '</span>';
+    button.onclick = () => handler(playlistName);
+    playlistInfo.append(button);
+  }
   playlistThumbnail.appendChild(playlistInfo);
 
   containerDiv.appendChild(playlistThumbnail);
@@ -245,54 +259,7 @@ function revealSongsList(playlistName) {
     const songTitle = document.createElement("div");
     songTitle.textContent = song.title;
 
-    // Dropdown Menu for Each Song
-    const listItem = document.createElement("p");
-    const moreButton = document.createElement("button");
-    const moreDropdown = document.createElement("div");
-    moreButton.innerHTML =
-      '<span class="material-symbols-outlined">more_vert</span>';
-    moreButton.className = "more-button";
-    moreButton.setAttribute("data-index", index); // Assign a unique index
-    moreButton.addEventListener("click", (event) => {
-      event.stopPropagation(); // Prevent parent click event
-      toggleDropdownfp(index, "urplist"); // Scoped to this container
-    });
-
-    moreDropdown.className = "more-dropdown";
-
-    // Remove Option
-    const removeOption = document.createElement("a");
-    removeOption.innerHTML =
-      '<span class="material-symbols-outlined">cancel</span>';
-    removeOption.href = "#";
-    removeOption.addEventListener(
-      "click",
-      (function (index) {
-        return function (event) {
-          event.stopPropagation(); // Prevent parent click event
-          removeSongFromPlaylist(index, playlistName); // Remove the song from the playlist
-        };
-      })(index)
-    ); // Pass the index using a closure
-
-    // Download Option
-    const downloadOption = document.createElement("a");
-    downloadOption.innerHTML =
-      '<span class="material-symbols-outlined">download</span>';
-    downloadOption.href = `https://v3.mp3youtube.cc/download/${song.id}`;
-    downloadOption.setAttribute("target", "_blank");
-    downloadOption.setAttribute("rel", "noopener noreferrer");
-    downloadOption.addEventListener("click", (event) => {
-      event.stopPropagation(); // Prevent parent click event
-    });
-
-    // Append Dropdown Options
-    moreDropdown.appendChild(removeOption);
-    moreDropdown.appendChild(downloadOption);
-
-    // Append Controls to Song Element
-    listItem.appendChild(moreDropdown);
-    listItem.appendChild(moreButton);
+    const listItem = songActions(song.id, "Remove from playlist", () => removeSongFromPlaylist(playlistName, song.id));
 
     songElement.appendChild(songThumbnail);
     songElement.appendChild(songTitle);
@@ -301,9 +268,7 @@ function revealSongsList(playlistName) {
     // Play the video on click
     songElement.addEventListener("click", () => {
       isShuffleActive = false; // Deactivate shuffle playback
-      setCurrentPlaylistContext(song.id, "revealSongsList", playlistName);
-      player.loadVideoById(song.id);
-      player.playVideo();
+      playVideo(song.id, playlistSongs.map(item => item.id));
     });
 
     songsListDiv.appendChild(songElement);
@@ -325,28 +290,13 @@ function revealSongsList(playlistName) {
     history.back();
   };
 
-  history.pushState({ view: "playlist" }, "", "#playlist");
+  if (history.state?.view !== "playlist") history.pushState({ view: "playlist" }, "", "#playlist");
 
   playlistDiv.appendChild(backButton);
   playlistDiv.appendChild(containerDiv);
 }
 
 //toggle dropdown for like songs as well as playlist(urplist.js)
-function toggleDropdownfp(index, containerId) {
-  const container = document.getElementById(containerId);
-  if (!container) return;
-
-  const dropdowns = container.querySelectorAll(".more-dropdown");
-  dropdowns.forEach((dropdown, i) => {
-    if (i === index) {
-      dropdown.style.display =
-        dropdown.style.display === "block" ? "none" : "block";
-    } else {
-      dropdown.style.display = "none";
-    }
-  });
-}
-
 // Handle the Back Gesture using popstate
 window.addEventListener("popstate", function (event) {
   // Check the state to decide what to show
@@ -378,98 +328,14 @@ window.addEventListener("popstate", function (event) {
 let isShuffleActive = false; // Tracks whether shuffle playback is active
 
 function playShuffledPlaylist(playlistName = "flatPlaylist") {
-  isShuffleActive = true; // Activate shuffle playback
-
-  const storedPlaylists = localStorage.getItem("playlists");
-  const storedPlaylist = localStorage.getItem("playlist");
-  const savedPlaylists = localStorage.getItem("savedPlaylists");
-
-  let playlists = {};
-  let flatPlaylist = [];
-  let saved = {};
-
-  if (storedPlaylists) {
-    try {
-      playlists = JSON.parse(storedPlaylists);
-    } catch (e) {
-      console.error("Failed to parse 'playlists' from localStorage:", e);
-      return;
-    }
-  }
-
-  if (storedPlaylist) {
-    try {
-      flatPlaylist = JSON.parse(storedPlaylist);
-    } catch (e) {
-      console.error("Failed to parse 'playlist' from localStorage:", e);
-      return;
-    }
-  }
-
-  if (savedPlaylists) {
-    try {
-      saved = JSON.parse(savedPlaylists);
-    } catch (e) {
-      console.error("Failed to parse 'savedPlaylists' from localStorage:", e);
-      return;
-    }
-  }
-
-  // Determine the playlist to shuffle
-  let playlistToShuffle = [];
-  if (playlistName === "flatPlaylist") {
-    playlistToShuffle = flatPlaylist;
-  } else if (playlists[playlistName]) {
-    playlistToShuffle = playlists[playlistName];
-  } else if (saved[playlistName]) {
-    playlistToShuffle = saved[playlistName];
-    setCurrentPlaylistContext(null, "savedPlaylists", playlistName); // Correctly set context for savedPlaylists
-  } else {
-    console.error("Playlist not found.");
-    return;
-  }
-
-  // Shuffle the playlist
-  const shuffledPlaylist = [...playlistToShuffle].sort(
-    () => Math.random() - 0.5
-  );
-  console.log(`Shuffled playlist (${playlistName}):`, shuffledPlaylist);
-
-  let shuffleIndex = 0;
-
-  function playNextInShuffle() {
-    if (!isShuffleActive) {
-      console.log("Shuffle playback deactivated.");
-      return; // Exit if shuffle is no longer active
-    }
-
-    if (shuffleIndex >= shuffledPlaylist.length) {
-      console.log("Finished playing shuffled playlist. Restarting...");
-      shuffleIndex = 0;
-    }
-
-    const video = shuffledPlaylist[shuffleIndex];
-    const videoId = video.id || video.videoId;
-    const videoTitle = video.title || video.videoTitle;
-
-    console.log(`Playing shuffled video: ${videoTitle}`);
-    setCurrentPlaylistContext(videoId, "playShuffledPlaylist", playlistName);
-
-    player.loadVideoById(videoId);
-    player.playVideo();
-    shuffleIndex++;
-  }
-
-  player.removeEventListener("onStateChange", onShuffledStateChange);
-
-  function onShuffledStateChange(event) {
-    if (event.data === YT.PlayerState.ENDED) {
-      playNextInShuffle();
-    }
-  }
-
-  player.addEventListener("onStateChange", onShuffledStateChange);
-  playNextInShuffle();
+  const songs = playlistName === "flatPlaylist"
+    ? JSON.parse(localStorage.getItem("playlist") || "[]")
+    : JSON.parse(localStorage.getItem("playlists") || "{}")[playlistName] ||
+      JSON.parse(localStorage.getItem("savedPlaylists") || "{}")[playlistName];
+  if (!songs?.length) return musicMessage("This playlist is empty.");
+  const ids = songs.map(song => song.id || song.videoId);
+  shuffleArray(ids);
+  playVideo(ids[0],ids);
 }
 
 function removeSongFromPlaylist(playlistName, songId) {

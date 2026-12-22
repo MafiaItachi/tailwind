@@ -40,25 +40,16 @@ async function addPlaylist() {
     return;
   }
 
-  const apiKey = getRandomAPIKey();
 
   try {
     // Fetch playlist details
-    const playlistDetailsUrl = `https://www.googleapis.com/youtube/v3/playlists?part=snippet&id=${playlistId}&key=${apiKey}`;
-    const playlistDetailsResponse = await fetch(playlistDetailsUrl);
-    const playlistDetailsData = await playlistDetailsResponse.json();
-
-    if (!playlistDetailsData.items || playlistDetailsData.items.length === 0) {
-      showAlert("Playlist not found.");
-      return;
-    }
-
-    const playlist = playlistDetailsData.items[0];
-    const playlistThumbnail = playlist.snippet.thumbnails.medium.url;
+    const [playlist] = await musicData("playlists",{id:playlistId});
+    if (!playlist) return musicMessage("Playlist unavailable or private.");
     const playlistTitle = playlist.snippet.title;
 
     // Fetch playlist songs and store in local storage
-    const songs = await fetchAllPlaylistSongs(playlistId, apiKey);
+    const songs = await fetchAllPlaylistSongs(playlistId);
+    if (!songs.length) return musicMessage("No accessible songs found.");
 
     // Save playlist and songs in local storage
     const savedPlaylists =
@@ -89,7 +80,6 @@ function hideSyncLoading() {
 async function syncPlaylists() {
   const savedPlaylists = JSON.parse(localStorage.getItem("savedPlaylists")) || {};
   const playlists = JSON.parse(localStorage.getItem("playlists")) || {}; // <-- favorites
-  const apiKey = getRandomAPIKey();
   let syncCount = 0;
 
   for (const playlistKey in savedPlaylists) {
@@ -98,7 +88,9 @@ async function syncPlaylists() {
 
     console.log(`Syncing playlist: ${playlistKey}`);
 
-    const updatedSongs = await fetchAllPlaylistSongs(playlistId, apiKey);
+    let updatedSongs;
+    try { updatedSongs = await fetchAllPlaylistSongs(playlistId,true); }
+    catch { musicMessage("Sync interrupted. Existing playlists are preserved."); return; }
     if (!updatedSongs || updatedSongs.length === 0) {
       console.warn(`No songs found for playlist: ${playlistKey}`);
       continue;
@@ -139,41 +131,32 @@ async function syncPlaylists() {
 
 // Helper function to extract playlist ID from the key
 function extractPlaylistId(playlistKey) {
-  const match = playlistKey.match(/\((.*?)\)$/); // Extract text inside parentheses
+  const match = playlistKey.match(/\(([A-Za-z0-9_-]+)\)$/); // Extract text inside parentheses
   return match ? match[1] : null;
 }
 
 // Helper function to fetch all songs in a playlist
-async function fetchAllPlaylistSongs(playlistId, apiKey) {
-  let pageToken = "";
-  const songs = [];
-
-  try {
-    while (true) {
-      const playlistItemsUrl = `https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&maxResults=50&playlistId=${playlistId}&key=${apiKey}&pageToken=${pageToken}`;
-      const response = await fetch(playlistItemsUrl);
-      const data = await response.json();
-
-      if (!data.items || data.items.length === 0) break;
-
-      data.items.forEach((item) => {
-        const snippet = item.snippet;
-        if (snippet.resourceId && snippet.resourceId.videoId) {
-          songs.push({
-            id: snippet.resourceId.videoId,
-            title: snippet.title,
-          });
-        }
-      });
-
-      pageToken = data.nextPageToken;
-      if (!pageToken) break;
-    }
-  } catch (error) {
-    console.error("Error fetching playlist songs:", error);
-  }
-
-  return songs;
+const pendingPlaylists = new Map();
+async function fetchAllPlaylistSongs(playlistId, refresh = false) {
+  if (pendingPlaylists.has(playlistId)) return pendingPlaylists.get(playlistId);
+  const request = (async () => {
+    const songs = [];
+    const tokens = new Set();
+    let pageToken = "";
+    do {
+      if (tokens.has(pageToken)) throw new Error("Repeated playlist page");
+      tokens.add(pageToken);
+      const page = await musicData("playlistItems", {playlistId,maxResults:50,...(pageToken ? {pageToken} : {})}, {refresh});
+      for (const {snippet} of page.items) {
+        if (snippet.thumbnails?.medium && snippet.resourceId?.videoId)
+          songs.push({id:snippet.resourceId.videoId,title:snippet.title});
+      }
+      pageToken = page.nextPageToken;
+    } while (pageToken);
+    return songs;
+  })();
+  pendingPlaylists.set(playlistId,request);
+  try { return await request; } finally { pendingPlaylists.delete(playlistId); }
 }
 
 function revealSongs(playlistKey) {
@@ -191,8 +174,11 @@ function revealSongs(playlistKey) {
   const cleanedPlaylistKey = playlistKey.replace(/\s*\([^)]*\)/g, "").trim();
 
   // Set the current context for the playlist
-  setCurrentPlaylistContext(null, "savedPlaylists", playlistKey);
 
+  isPlaylistContainerVisible = false;
+  isFavoriteArtistsContainerVisible = false;
+  togglePlaylistContainerVisibility();
+  toggleFavoriteArtistsContainerVisibility();
   const songListContainer = document.getElementById("songListContainer");
   songListContainer.innerHTML = `
         <div class="cut">
@@ -259,7 +245,6 @@ function revealSongs(playlistKey) {
   shuffleButton.innerHTML =
     '<span class="material-symbols-outlined">shuffle</span>';
   shuffleButton.addEventListener("click", () => {
-    setCurrentPlaylistContext(null, "savedPlaylists", playlistKey); // Set context
     playShuffledPlaylist(playlistKey); // Start shuffle playback
   });
 
@@ -279,6 +264,7 @@ function revealSongs(playlistKey) {
     listItem.classList.add("song-list-item");
 
     const thumbnail = document.createElement("img");
+    thumbnail.loading = "lazy";
     thumbnail.classList.add("song-thumbnail");
     thumbnail.src = `https://img.youtube.com/vi/${song.id}/mqdefault.jpg`;
     thumbnail.alt = song.title;
@@ -293,8 +279,7 @@ function revealSongs(playlistKey) {
     // Add click event to play the video
     listItem.addEventListener("click", () => {
       isShuffleActive = false; // Stop shuffle playback
-      playVideo(song.id);
-      setCurrentPlaylistContext(song.id, "savedPlaylists", playlistKey); // Set context for the specific song
+      playVideo(song.id, songs.map(item => item.id));
     });
 
     songList.appendChild(listItem);
@@ -327,8 +312,9 @@ function displaySavedPlaylists() {
 
     // Set the context when the playlist thumbnail is clicked
     playlistThumbnailElement.addEventListener("click", () => {
-      setCurrentPlaylistContext(null, "savedPlaylists", playlistKey); // Set context for the saved playlist
       revealSongs(playlistKey);
+      document.querySelector(".faded").scrollTop = 0;
+      window.scrollTo(0,0);
     });
 
     playlistContainer.appendChild(playlistThumbnailElement);
@@ -350,7 +336,6 @@ function displaySavedPlaylists() {
     // Set the context and play shuffled playlist when the shuffle button is clicked
     shuffleButton.addEventListener("click", (event) => {
       event.stopPropagation(); // Prevent triggering playlist thumbnail click
-      setCurrentPlaylistContext(null, "savedPlaylists", playlistKey); // Set context for the saved playlist
       playShuffledPlaylist(playlistKey); // Start shuffle playback for this playlist
     });
 
@@ -367,25 +352,6 @@ function displaySavedPlaylists() {
 var isPlaylistContainerVisible = true;
 var isFavoriteArtistsContainerVisible = true;
 
-document.addEventListener("DOMContentLoaded", function () {
-  // Add event listeners to all elements with the 'yourplaylist-thumbnail' class
-  var addedPlaylistsElements = document.getElementsByClassName(
-    "yourplaylist-thumbnail"
-  );
-  for (var i = 0; i < addedPlaylistsElements.length; i++) {
-    addedPlaylistsElements[i].addEventListener("click", function () {
-      // Toggle the visibility of the playlist container
-      isPlaylistContainerVisible = !isPlaylistContainerVisible;
-      togglePlaylistContainerVisibility();
-
-      // Ensure the favoriteArtistsContainer is visible when clicking on a playlist
-      isFavoriteArtistsContainerVisible = false;
-      toggleFavoriteArtistsContainerVisibility();
-    });
-  }
-});
-
-// Toggle the visibility of the playlist container
 function togglePlaylistContainerVisibility() {
   var addedPlaylistsContainer = document.querySelector(".yourplaylist");
   if (addedPlaylistsContainer) {
@@ -438,117 +404,3 @@ function removePlaylist(playlistId) {
 
 // Call the function to display saved playlists on page load
 displaySavedPlaylists();
-
-var shuffledPlaylist = [];
-async function shuffleAndPlaySongs(playlistId) {
-  // Set shufflePlaying to true when shuffleAndPlaySongs is called
-  repeatMode = "no-repeat";
-
-  var apiKey = getRandomAPIKey(); // Replace 'YOUR_API_KEY' with your actual YouTube Data API key
-  var playlistItemsUrl =
-    "https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&maxResults=50&playlistId=" +
-    playlistId +
-    "&key=" +
-    apiKey;
-  try {
-    const response = await fetch(playlistItemsUrl);
-    const data = await response.json();
-
-    const items = data.items;
-    if (items.length === 0) {
-      showAlert("No songs found in this playlist.");
-      return;
-    }
-
-    const videoIds = items.map((item) => item.snippet.resourceId.videoId);
-
-    // Shuffle the video IDs
-    const shuffledVideoIds = shuffleArray2(videoIds);
-
-    // Play the shuffled videos sequentially, skipping unavailable videos
-    await playVideosSequentiallySkippingUnavailable(shuffledVideoIds);
-  } catch (error) {
-    console.error("Error fetching playlist items:", error);
-  }
-}
-
-async function playVideosSequentiallySkippingUnavailable(videoIds) {
-  let currentIndex = 0;
-  while (repeatMode !== "no-repeat" || currentIndex < videoIds.length) {
-    try {
-      await playVideoPromise(videoIds[currentIndex]);
-    } catch (error) {
-      console.error("Error playing video:", error);
-      // If there's an error playing the video (e.g., video unavailable), proceed to the next video
-      currentIndex++;
-      continue;
-    }
-    if (repeatMode === "repeat-one") {
-      // If in repeat-one mode, continue playing the same video until repeatMode changes
-      continue;
-    }
-    currentIndex++;
-    if (currentIndex >= videoIds.length && repeatMode === "repeat-all") {
-      // If at the end of the playlist and in repeat-all mode, start over
-      currentIndex = 0;
-    }
-  }
-}
-
-function playVideoPromise(videoId) {
-  return new Promise((resolve, reject) => {
-    playVideo(videoId);
-    player.addEventListener("onError", function onPlayerError(event) {
-      if (event.data === 100 || event.data === 101 || event.data === 150) {
-        // Error codes 100, 101, and 150 represent unavailable videos
-        player.removeEventListener("onError", onPlayerError);
-        reject("Video unavailable");
-      }
-    });
-    player.addEventListener(
-      "onStateChange",
-      function onPlayerStateChange(event) {
-        if (event.data === YT.PlayerState.ENDED) {
-          player.removeEventListener("onStateChange", onPlayerStateChange);
-          resolve();
-        }
-      }
-    );
-  });
-}
-
-// Shuffle function to shuffle an array
-function shuffleArray2(array) {
-  var currentIndex = array.length,
-    temporaryValue,
-    randomIndex;
-
-  while (currentIndex !== 0) {
-    randomIndex = Math.floor(Math.random() * currentIndex);
-    currentIndex -= 1;
-
-    temporaryValue = array[currentIndex];
-    array[currentIndex] = array[randomIndex];
-    array[randomIndex] = temporaryValue;
-  }
-
-  return array;
-}
-
-// Function to play a video in the YouTube iframe player
-function playVideo(videoId) {
-  if (player) {
-    player.loadVideoById(videoId);
-    player.playVideo();
-  }
-}
-
-// Function to play videos shuffled
-async function playVideosShuffled(videoIds) {
-  // Shuffle the array of video IDs and play videos in a shuffled order
-  const shuffledVideoIds = shuffleArray2(videoIds);
-
-  for (let i = 0; i < shuffledVideoIds.length; i++) {
-    await playVideoPromise(shuffledVideoIds[i]);
-  }
-}

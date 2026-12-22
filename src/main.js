@@ -53,39 +53,74 @@ function onYouTubeIframeAPIReady() {
     videoId: "", // Set the initial video ID here
     playerVars: {
       controls: 1,
+      playsinline: 1,
+      origin: window.location.origin,
     },
     events: {
       onReady: onPlayerReady,
       onStateChange: onPlayerStateChange,
+      onAutoplayBlocked,
       onError: onPlayerError, // Handle errors
-    },
-    playerVars: {
-      origin: "https://yourwebsite.com",
     },
   });
 }
 
 function onPlayerReady(event) {
-  // Player is ready to receive commands
+  playback.ready = true;
+  if (currentTrackId()) startTrack(playback.index);
   $("#play-pause").click(togglePlayPause);
   $("#play-pause2").click(togglePlayPause);
-  $("#seek-bar").click(seek);
+
   console.log("YouTube Player is ready.");
 }
 
-function updateProgressBar() {
-  var currentTime = player.getCurrentTime();
-  var duration = player.getDuration();
-  var progress = (currentTime / duration) * 100;
+const scrubber = document.getElementById("seek-bar");
+const menu = document.getElementById("track-menu");
+menu.addEventListener("click", event => {
+  if (event.target.closest("button:not(#toggle-timer-btn)")) menu.hidePopover();
+});
 
-  $("#progress-bar").css("width", progress + "%");
-  $(".progress-bar2").css("width", progress + "%");
+function clockLabel(seconds) {
+  const total = Math.max(0, Math.floor(seconds));
+  return Math.floor(total / 60) + ":" + String(total % 60).padStart(2, "0");
 }
+
+function renderPosition(time, duration) {
+  const progress = duration ? 100 * time / duration : 0;
+  scrubber.style.setProperty("--played", progress + "%");
+  scrubber.setAttribute("aria-valuetext", clockLabel(time) + " of " + clockLabel(duration));
+  document.getElementById("elapsed").textContent = clockLabel(time);
+  document.getElementById("remaining").textContent = "\u2212" + clockLabel(duration - time);
+  document.querySelector(".progress-bar2").style.width = progress + "%";
+}
+
+function updateProgressBar() {
+  if (scrubber.matches(":active") || playback.waiting) return;
+  const duration = player.getDuration() || 0;
+  scrubber.disabled = !duration;
+  scrubber.max = duration || 1;
+  playback.lastTime = player.getCurrentTime() || 0;
+  scrubber.value = playback.lastTime;
+  renderPosition(+scrubber.value, duration);
+}
+
+scrubber.addEventListener("input", () => renderPosition(+scrubber.value, +scrubber.max));
+scrubber.addEventListener("change", commitSeek);
 
 // Function to play the next track
 
 function togglePlayPause() {
-  if (isPlaying) {
+  if (document.getElementById("mini-player").classList.contains("idle")) {
+    hideMiniPlayer();
+    toggleSection("search");
+    return;
+  }
+  if (playback.retry) {
+    playback.failed.delete(currentTrackId());
+    const from = playback.lastTime;
+    startTrack(playback.index,from);
+  } else if (isPlaying) {
+    clearPlaybackTimers();
     player.pauseVideo();
   } else {
     player.playVideo();
@@ -112,6 +147,7 @@ function updatePlayPauseButton2() {
 }
 
 function startProgressInterval() {
+  clearInterval(progressInterval);
   progressInterval = setInterval(updateProgressBar, 1000);
 }
 
@@ -137,16 +173,7 @@ function downloadCurrentSong() {
   }
 }
 
-function seek(event) {
-  var seekBar = $("#seek-bar");
-  var offsetX = event.pageX - seekBar.offset().left;
-  var barWidth = seekBar.outerWidth();
-  var seekTime = (offsetX / barWidth) * player.getDuration();
-
-  player.seekTo(seekTime, true);
-}
-
-var addTopic = true; // Initial state: Adding " - Topics" to the search query
+var addTopic = true; // Restrict song searches to the music category.
 // Function to toggle the addTopic state and update the button text
 function toggleTopic() {
   addTopic = !addTopic; // Toggle the state
@@ -154,35 +181,10 @@ function toggleTopic() {
   search(); // Perform a search after toggling
 }
 
-function search() {
-  document.getElementById("suggestionsBox").innerHTML = "";
-  var query = document.getElementById("searchInput").value;
-  if (addTopic) {
-    query += " - Topics"; // Append " - Topic" if addTopic is true
-  }
-  console.log(query);
-  var apiKey = getRandomAPIKey();
-  console.log(apiKey);
-  var url =
-    "https://www.googleapis.com/youtube/v3/search?part=snippet&q=" +
-    query +
-    "&type=video&videoCategoryId=10&maxResults=10&key="+
-    apiKey;
-
-  $.ajax({
-    url: url,
-    success: function (response) {
-      displayResults(response);
-      showToggleButton(); // Show the toggle button after search
-    },
-    error: function (xhr) {
-      console.log(xhr);
-    },
-  });
-  document.getElementById("genre-songs").innerHTML = "";
-}
-// CLEAR SEARCH RESULTS IN SEARCH BOX
 function clearSearchResults() {
+  searchVersion++;
+  cancelSuggestions();
+  document.getElementById("plistresults").replaceChildren();
   var artistVideosDiv = document.getElementById("artistVideos");
   document.getElementById("suggestionsBox").innerHTML = "";
   artistVideosDiv.innerHTML = "";
@@ -222,299 +224,17 @@ function addToPlaylist(videoId, videoTitle) {
   displayPlaylist();
 }
 
-//queue list
-// Variables to remember the current context
-let currentKey = null; // "flatPlaylist" or "playlists"
-let currentPlaylistName = null; // Playlist name like "DD" or "new"
-
-function playNextVideo() {
-  if (!currentKey || !currentPlaylistName) {
-    playShuffledPlaylist();
-    console.log(
-      "No current playlist context. Please start playing a video first."
-    );
-    return;
-  }
-
-  const storedPlaylists = localStorage.getItem("playlists");
-  const storedPlaylist = localStorage.getItem("playlist");
-  const savedPlaylists = localStorage.getItem("savedPlaylists");
-
-  let playlists = {};
-  let flatPlaylist = [];
-  let saved = {};
-
-  if (storedPlaylists) {
-    try {
-      playlists = JSON.parse(storedPlaylists);
-    } catch (e) {
-      console.error("Failed to parse 'playlists' from localStorage:", e);
-      return;
-    }
-  }
-
-  if (storedPlaylist) {
-    try {
-      flatPlaylist = JSON.parse(storedPlaylist);
-    } catch (e) {
-      console.error("Failed to parse 'playlist' from localStorage:", e);
-      return;
-    }
-  }
-
-  if (savedPlaylists) {
-    try {
-      saved = JSON.parse(savedPlaylists);
-    } catch (e) {
-      console.error("Failed to parse 'savedPlaylists' from localStorage:", e);
-      return;
-    }
-  }
-
-  const currentPlaylist =
-    currentKey === "playlists"
-      ? playlists[currentPlaylistName]
-      : currentKey === "flatPlaylist"
-      ? flatPlaylist
-      : currentKey === "savedPlaylists"
-      ? saved[currentPlaylistName]
-      : null;
-
-  if (!currentPlaylist || currentPlaylist.length === 0) {
-    console.error("Current playlist is empty or not found.");
-    return;
-  }
-
-  const currentVideoId = player.getVideoData().video_id;
-  const currentIndex = currentPlaylist.findIndex(
-    (item) => item.id === currentVideoId || item.videoId === currentVideoId
-  );
-
-  if (currentIndex === -1) {
-    console.error("Current video not found in the current playlist.");
-    return;
-  }
-
-  let nextIndex = currentIndex + 1;
-
-  if (nextIndex >= currentPlaylist.length) {
-    console.log(
-      "Reached the end of the current playlist. Restarting from the beginning."
-    );
-    nextIndex = 0;
-  }
-
-  const nextVideo = currentPlaylist[nextIndex];
-  console.log("Next Video:", nextVideo);
-
-  if (nextVideo) {
-    const videoId = nextVideo.id || nextVideo.videoId;
-    const videoTitle = nextVideo.title || nextVideo.videoTitle;
-
-    player.loadVideoById(videoId);
-    player.playVideo();
-    console.log(`Playing next video: ${videoTitle}`);
-  } else {
-    console.error("Next video is not available.");
-  }
-}
-
-function playPreviousTrack() {
-  if (!currentKey || !currentPlaylistName) {
-    console.error(
-      "No current playlist context. Please start playing a video first."
-    );
-    return;
-  }
-
-  const storedPlaylists = localStorage.getItem("playlists");
-  const storedPlaylist = localStorage.getItem("playlist");
-  const savedPlaylists = localStorage.getItem("savedPlaylists");
-
-  let playlists = {};
-  let flatPlaylist = [];
-  let saved = {};
-
-  // Parse playlists
-  if (storedPlaylists) {
-    try {
-      playlists = JSON.parse(storedPlaylists);
-    } catch (e) {
-      console.error("Failed to parse 'playlists' from localStorage:", e);
-      return;
-    }
-  }
-
-  // Parse flatPlaylist
-  if (storedPlaylist) {
-    try {
-      flatPlaylist = JSON.parse(storedPlaylist);
-    } catch (e) {
-      console.error("Failed to parse 'playlist' from localStorage:", e);
-      return;
-    }
-  }
-
-  // Parse savedPlaylists
-  if (savedPlaylists) {
-    try {
-      saved = JSON.parse(savedPlaylists);
-    } catch (e) {
-      console.error("Failed to parse 'savedPlaylists' from localStorage:", e);
-      return;
-    }
-  }
-
-  // Determine the current playlist based on context
-  const currentPlaylist =
-    currentKey === "playlists"
-      ? playlists[currentPlaylistName]
-      : currentKey === "flatPlaylist"
-      ? flatPlaylist
-      : currentKey === "savedPlaylists"
-      ? saved[currentPlaylistName]
-      : null;
-
-  if (!currentPlaylist || currentPlaylist.length === 0) {
-    console.error("Current playlist is empty or not found.");
-    return;
-  }
-
-  // Get the current video ID and index
-  const currentVideoId = player.getVideoData().video_id;
-  const currentIndex = currentPlaylist.findIndex(
-    (item) => item.id === currentVideoId || item.videoId === currentVideoId
-  );
-
-  if (currentIndex === -1) {
-    console.error("Current video not found in the current playlist.");
-    return;
-  }
-
-  // Determine the previous index
-  let previousIndex = currentIndex - 1;
-
-  // Loop back to the last video if at the beginning
-  if (previousIndex < 0) {
-    console.log(
-      "Reached the beginning of the current playlist. Looping to the last video."
-    );
-    previousIndex = currentPlaylist.length - 1;
-  }
-
-  // Get the previous video
-  const previousVideo = currentPlaylist[previousIndex];
-  console.log("Previous Video:", previousVideo);
-
-  if (previousVideo) {
-    const videoId = previousVideo.id || previousVideo.videoId;
-    const videoTitle = previousVideo.title || previousVideo.videoTitle;
-
-    // Play the previous video
-    player.loadVideoById(videoId);
-    player.playVideo();
-    console.log(`Playing previous video: ${videoTitle}`);
-  } else {
-    console.error("Previous video is not available.");
-  }
-}
-
-// Function to set the current context when a video starts playing
-function setCurrentContext(key, playlistName) {
-  currentKey = key;
-  currentPlaylistName = playlistName;
-  console.log(`Context set: key=${key}, playlistName=${playlistName}`);
-}
-function onVideoStart(videoId) {
-  const storedPlaylists = localStorage.getItem("playlists");
-  const storedPlaylist = localStorage.getItem("playlist");
-  const savedPlaylists = localStorage.getItem("savedPlaylists");
-
-  let playlists = {};
-  let flatPlaylist = [];
-  let saved = {};
-
-  if (storedPlaylists) {
-    playlists = JSON.parse(storedPlaylists);
-  }
-
-  if (storedPlaylist) {
-    flatPlaylist = JSON.parse(storedPlaylist);
-  }
-
-  if (savedPlaylists) {
-    saved = JSON.parse(savedPlaylists);
-  }
-
-  for (const key in playlists) {
-    if (playlists[key].some((item) => item.id === videoId)) {
-      setCurrentContext("playlists", key);
-      return;
-    }
-  }
-
-  for (const key in saved) {
-    if (saved[key].some((item) => item.id === videoId)) {
-      setCurrentContext("savedPlaylists", key);
-      return;
-    }
-  }
-
-  if (flatPlaylist.some((item) => item.videoId === videoId)) {
-    setCurrentContext("flatPlaylist", "flatPlaylist");
-  }
-}
-
-function setCurrentPlaylistContext(
-  videoId,
-  sourceFunction,
-  playlistName = null
-) {
-  if (sourceFunction === "playShuffledPlaylist" && playlistName) {
-    currentKey = playlistName === "flatPlaylist" ? "flatPlaylist" : "playlists";
-    currentPlaylistName = playlistName;
-    console.log(
-      `Context set: key="${currentKey}", playlistName="${playlistName}"`
-    );
-    return;
-  }
-
-  if (sourceFunction === "displayPlaylist") {
-    currentKey = "flatPlaylist";
-    currentPlaylistName = "flatPlaylist";
-    console.log(`Context set: key="flatPlaylist", playlistName="flatPlaylist"`);
-    return;
-  }
-
-  if (sourceFunction === "revealSongsList" && playlistName) {
-    currentKey = "playlists";
-    currentPlaylistName = playlistName;
-    console.log(`Context set: key="playlists", playlistName="${playlistName}"`);
-    return;
-  }
-
-  if (sourceFunction === "savedPlaylists" && playlistName) {
-    currentKey = "savedPlaylists";
-    currentPlaylistName = playlistName;
-    console.log(
-      `Context set: key="savedPlaylists", playlistName="${playlistName}"`
-    );
-    return;
-  }
-
-  console.error(
-    "Unable to set context: Invalid sourceFunction or playlistName."
-  );
-}
-
-function initializePlayerWithVideo(videoId) {
-  player.loadVideoById(videoId);
-  setCurrentPlaylistContext(videoId);
-}
 // search results
+function decodeMusicTitle(value) {
+  const decoder = document.createElement("textarea");
+  decoder.innerHTML = value.replaceAll("<", "&lt;");
+  return decoder.value;
+}
+
 function displayResults(response) {
   var results = document.getElementById("results");
   results.innerHTML = "";
+  const ids = response.items.map(v => v.id.videoId);
 
   for (var i = 0; i < response.items.length; i++) {
     var video = response.items[i];
@@ -529,7 +249,7 @@ function displayResults(response) {
       "click",
       (function (id) {
         return function () {
-          playVideo(id); // Play video on clicking the entire container
+          playVideo(id, ids);
         };
       })(videoId)
     );
@@ -545,9 +265,12 @@ function displayResults(response) {
 
     var title = document.createElement("p");
     title.className = "result-title";
-    title.textContent = videoTitle; // Use the truncated title
+    title.textContent = decodeMusicTitle(video.snippet.title);
 
     detailsDiv.appendChild(title);
+    const artist = document.createElement("small");
+    artist.textContent = video.snippet.channelTitle.replace(/ - Topic$/, "");
+    detailsDiv.appendChild(artist);
     div.appendChild(thumbnailImg);
     div.appendChild(detailsDiv);
 
@@ -588,6 +311,7 @@ function displayPlaylist() {
 
       // Add thumbnail
       const thumbnail = document.createElement("img");
+      thumbnail.loading = "lazy";
       thumbnail.src = `https://img.youtube.com/vi/${item.videoId}/mqdefault.jpg`;
       playlistItem.appendChild(thumbnail);
 
@@ -601,89 +325,15 @@ function displayPlaylist() {
       // Play video when clicking on playlist item
       playlistItem.addEventListener("click", () => {
         isShuffleActive = false; // Stop shuffle playback
-        currentVideoIndex = index; // Update current video index
-        playVideo(item.videoId); // Play the selected video
-
-        // Set context for flatPlaylist
-        setCurrentPlaylistContext(item.videoId, "displayPlaylist");
+        playVideo(item.videoId, playlistItems.map(song => song.videoId));
       });
 
-      // Add controls (More Options Button and Dropdown)
-      const listItem = document.createElement("p");
-      const moreButton = document.createElement("button");
-      const moreDropdown = document.createElement("div");
-      moreButton.innerHTML =
-        '<span class="material-symbols-outlined">more_vert</span>';
-      moreButton.className = "more-button";
-      moreButton.addEventListener("click", (event) => {
-        event.stopPropagation(); // Stop event propagation to prevent triggering playlistItem click
-        toggleDropdown(index); // Open/close the dropdown menu
-      });
-
-      moreDropdown.className = "more-dropdown";
-
-      // Add Remove Option
-      const removeOption = document.createElement("a");
-      removeOption.innerHTML =
-        '<span class="material-symbols-outlined">cancel</span>';
-      removeOption.href = "#";
-      removeOption.addEventListener(
-        "click",
-        (function (index) {
-          return function (event) {
-            event.stopPropagation(); // Prevent parent click event
-            removeFromPlaylist(index); // Remove the selected video from the playlist
-          };
-        })(index)
-      ); // Pass the index correctly using a closure
-
-      // Add Download Option
-      const downloadOption = document.createElement("a");
-      downloadOption.innerHTML =
-        '<span class="material-symbols-outlined">download</span>';
-      downloadOption.href = `https://v3.mp3youtube.cc/download/${item.videoId}`;
-      downloadOption.setAttribute("target", "_blank");
-      downloadOption.setAttribute("rel", "noopener noreferrer");
-      downloadOption.addEventListener("click", (event) => {
-        event.stopPropagation(); // Prevent parent click event
-      });
-
-      // Append options to dropdown
-      moreDropdown.appendChild(removeOption);
-      moreDropdown.appendChild(downloadOption);
-
-      // Append controls to list item
-      listItem.appendChild(moreDropdown);
-      listItem.appendChild(moreButton);
-
-      // Append controls to playlist item
-      playlistItem.appendChild(listItem);
+      playlistItem.appendChild(songActions(item.videoId, "Remove from likes", () => removeFromPlaylist(index)));
 
       // Append playlist item to playlist div
       playlistDiv.appendChild(playlistItem);
     });
-  } else {
-    playlistDiv.innerHTML = `
-            <li>LIKED SONGS WILL APPEAR HERE</li>
-            <li>SWIPE UP THE MINI PLAYER TO SEE VIDEO</li>
-            <li>LOGIN TO GOOGLE ACCOUNT TO IMPORT YOUTUBE PLAYLIST</li>
-            <li>BOOKMARK SONGS WILL APPEAR HERE</li>
-            <li>ENTER YOUTUBE LINK TO ADD SONG HERE</li>
-        `;
   }
-}
-
-//toggle dropdown for  playlist(urplist.js)
-function toggleDropdown(index) {
-  const dropdowns = document.querySelectorAll(".more-dropdown");
-  dropdowns.forEach((dropdown, i) => {
-    if (i === index) {
-      dropdown.style.display =
-        dropdown.style.display === "block" ? "none" : "block";
-    } else {
-      dropdown.style.display = "none";
-    }
-  });
 }
 
 function removeFromPlaylist(index) {
@@ -720,7 +370,10 @@ function clearPlaylist() {
   playlistItems = [];
   displayPlaylist();
   currentVideoIndex = 0;
-  if (player) {
+  clearPlaybackTimers();
+  playback.ids = [];
+  stopProgressInterval();
+  if (playback.ready) {
     player.stopVideo();
   }
 }
@@ -780,17 +433,8 @@ controlsElement.addEventListener("touchstart", function (e) {
   startY = e.touches[0].clientY;
 });
 
-controlsElement.addEventListener("touchmove", function (e) {
-  // Check if the touchmove event is within a specific scrollable element
-  var isScrollable = e.target.closest("#lyrics-container");
-
-  // Prevent the default scroll behavior only if not within the scrollable element
-  if (!isScrollable) {
-    e.preventDefault();
-  }
-});
-
 controlsElement.addEventListener("touchend", function (e) {
+  if (e.target.closest("#lyrics-container, #seek-bar, button")) return;
   var endX = e.changedTouches[0].clientX;
   var endY = e.changedTouches[0].clientY;
 
@@ -814,54 +458,31 @@ controlsElement.addEventListener("touchend", function (e) {
   }
 });
 
-// Initialize Hammer.js on the controls element
-//for swipe up and down
-var controlsHammer = new Hammer(controlsElement);
+// Only the header dismisses the sheet so lyrics and the scrubber keep their gestures.
+const sheetGesture = new Hammer(document.querySelector(".dontn"));
+sheetGesture.get("swipe").set({direction: Hammer.DIRECTION_DOWN});
+sheetGesture.on("swipedown", hideMiniPlayer);
 
-// Detect swipe up and swipe down gestures
-controlsHammer.get("swipe").set({ direction: Hammer.DIRECTION_VERTICAL });
-controlsHammer.on("swipedown", function (event) {
-  event.preventDefault();
-});
-
-controlsHammer.on("swipedown", function () {
-  hideMiniPlayer();
-});
-
-// Function to show the mini player
 function showMiniPlayer() {
   var miniPlayer = document.getElementById("mini-player");
-  miniPlayer.style.transform = "translateY(0)";
+  miniPlayer.classList.add("expanded");
 }
 
 // Function to hide the mini player
 function hideMiniPlayer() {
   var miniPlayer = document.getElementById("mini-player");
-  miniPlayer.style.transform = "translateY(100%)";
+  miniPlayer.classList.remove("expanded");
 }
 //like button
 function addToPlaylistFromVideo() {
-  // Get the currently playing video's videoId
-  var videoId = player.getVideoData().video_id;
-
-  // Get the video title
-  var videoTitle = player.getVideoData().title;
-
-  // Get the existing playlist from local storage
-  var storedPlaylist = localStorage.getItem("playlist");
-  var playlistItems = storedPlaylist ? JSON.parse(storedPlaylist) : [];
-
-  // Add the new video to the playlist
-  playlistItems.push({
-    videoId: videoId,
-    videoTitle: videoTitle,
-  });
-
-  // Update the playlist in local storage
-  localStorage.setItem("playlist", JSON.stringify(playlistItems));
-
-  // Display the updated playlist
+  const video = player?.getVideoData?.();
+  if (!video?.video_id || !video.title) return musicMessage("Play a song first.");
+  const likes = JSON.parse(localStorage.getItem("playlist") || "[]");
+  if (likes.some(item => item.videoId === video.video_id)) return musicMessage("Already in Liked Songs.");
+  likes.push({videoId:video.video_id, videoTitle:video.title});
+  localStorage.setItem("playlist",JSON.stringify(likes));
   displayPlaylist();
+  musicMessage("Added to Liked Songs.");
 }
 
 function extractPlaylistId(playlistLink) {
@@ -873,91 +494,6 @@ function extractPlaylistId(playlistLink) {
   }
 
   return null;
-}
-
-function playVideo(videoId, playlistKey = null, playlistName = null) {
-  if (player) {
-    player.loadVideoById(videoId);
-    player.playVideo();
-    console.log(`Playing video ID: ${videoId}`);
-
-    // Fetch video title using YouTube API
-    var url = `https://www.googleapis.com/youtube/v3/videos?part=snippet&id=${videoId}&key=${apiKey}`;
-
-    $.ajax({
-      url: url,
-      success: function (response) {
-        var videoTitle = response.items[0].snippet.title;
-        updateMiniPlayer(videoId, videoTitle);
-      },
-      error: function (xhr) {
-        console.log(xhr);
-      },
-    });
-    currentPlaylistKey = playlistKey;
-    currentPlaylistName = playlistName;
-    console.log(
-      `Current Playlist Context: Key=${currentPlaylistKey}, Name=${currentPlaylistName}`
-    );
-  } else {
-    console.error("Player is not initialized.");
-  }
-}
-// Handle the state change event
-function onPlayerStateChange(event) {
-  if (event.data === YT.PlayerState.PLAYING) {
-    isPlaying = true;
-    startProgressInterval();
-
-    // Get the video title and videoId
-    var videoTitle = player.getVideoData().title;
-    var videoId = player.getVideoData().video_id;
-
-    // Update the video title and thumbnail in your controls
-    updateVideoTitleAndThumbnail(videoTitle, videoId);
-    updateVideoTitle2();
-    const currentVideoId = player.getVideoData().video_id;
-    console.log("Video started playing:", currentVideoId);
-
-    // Set the current playlist context
-    setCurrentPlaylistContext(currentVideoId);
-  } else {
-    isPlaying = false;
-    stopProgressInterval();
-  }
-
-  if (event.data === YT.PlayerState.ENDED) {
-    if (repeatMode === "repeat-one") {
-      // Replay the current video when Repeat One is active
-      player.seekTo(0); // Restart video from the beginning
-      player.playVideo();
-    } else {
-      playNextVideo(); // Automatically play the next video
-    }
-  }
-
-  updatePlayPauseButton();
-  updatePlayPauseButton2();
-}
-
-// Handle errors
-function onPlayerError(event) {
-  console.log("An error occurred: ", event.data);
-
-  // Only skip to the next video if there is a specific error
-  if (
-    event.data === 2 ||
-    event.data === 100 ||
-    event.data === 101 ||
-    event.data === 150
-  ) {
-    console.log(
-      "Video unavailable. Waiting 2 seconds before skipping to the next video..."
-    );
-    setTimeout(function () {
-      playNextVideo(); // Automatically play the next video if the current video is unavailable
-    }, 2000); // Wait for 2 seconds
-  }
 }
 
 //mini player
@@ -992,49 +528,14 @@ function updateMiniPlayer(videoId, videoTitle) {
   miniTitle.textContent = truncatedTitle;
 }
 
-// Get the input field
-var input = document.getElementById("searchInput");
-
-// Execute a function when the user releases a key on the keyboard
-input.addEventListener("keyup", function (event) {
-  // Number 13 is the "Enter" key on the keyboard
-  if (event.keyCode === 13) {
-    // Cancel the default action, if needed
+for (const [field, button] of [["searchInput", "myBtn"], ["playlistLinkInput", "myplist"]]) {
+  document.getElementById(field).addEventListener("keydown", event => {
+    if (event.key !== "Enter" || event.isComposing) return;
     event.preventDefault();
-    // Trigger the button element with a click
-    document.getElementById("myBtn").click();
-    input.blur();
-  }
-});
-
-var input = document.getElementById("playlistLinkInput");
-
-// Execute a function when the user releases a key on the keyboard
-input.addEventListener("keyup", function (event) {
-  // Number 13 is the "Enter" key on the keyboard
-  if (event.keyCode === 13) {
-    // Cancel the default action, if needed
-    event.preventDefault();
-    // Trigger the button element with a click
-    document.getElementById("myplist").click();
-    input.blur();
-  }
-});
-
-// not required delete this
-var input = document.getElementById("2playlistLinkInput");
-
-// Execute a function when the user releases a key on the keyboard
-input.addEventListener("keyup", function (event) {
-  // Number 13 is the "Enter" key on the keyboard
-  if (event.keyCode === 13) {
-    // Cancel the default action, if needed
-    event.preventDefault();
-    // Trigger the button element with a click
-    document.getElementById("mybm").click();
-    input.blur();
-  }
-});
+    document.getElementById(button).click();
+    event.target.blur();
+  });
+}
 
 function shareCurrentVideo() {
   var currentVideoId = getCurrentVideoId();
@@ -1067,23 +568,6 @@ function getCurrentVideoId() {
   }
   return null;
 }
-// Get the input field
-var searchInput = document.getElementById("searchInput");
-
-// Add an event listener for when the input field is focused
-searchInput.addEventListener("focus", function () {
-  // Hide the controls when the keyboard appears
-  var controlsDiv = document.getElementById("controls");
-  controlsDiv.style.display = "none";
-});
-
-// Add an event listener for when the input field loses focus
-searchInput.addEventListener("blur", function () {
-  // Show the controls when the keyboard disappears
-  var controlsDiv = document.getElementById("controls");
-  controlsDiv.style.display = "block";
-});
-
 function toggleButtonText() {
   var toggleButton = document.getElementById("toggleTopic");
   if (addTopic) {
@@ -1096,22 +580,13 @@ function toggleButtonText() {
 }
 toggleButtonText();
 
-function endCurrentSong() {
-  if (player) {
-    // Pause the video (optional, if you want to pause before ending)
-    player.pauseVideo();
-
-    // Jump to the end of the video to simulate song completion
-    player.seekTo(player.getDuration(), true);
-  }
-}
-
 function showAlert(message) {
   var modal = document.getElementById("radixAlert");
   var alertMessage = document.querySelector("#radixAlert .text-sm");
   var closeButton = document.querySelector("#radixAlert button");
 
-  alertMessage.innerHTML = message;
+  alertMessage.textContent = message;
+  modal.classList.remove("hidden");
   modal.style.display = "block";
 
   closeButton.onclick = function () {

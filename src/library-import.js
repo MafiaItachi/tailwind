@@ -1,0 +1,97 @@
+﻿// Keep private YouTube data out of the public search cache.
+async function youtubePages(token, resource, filters) {
+  const items = [];
+  const seen = new Set();
+  let pageToken;
+  do {
+    const query = new URLSearchParams({part:"snippet",maxResults:"50",...filters});
+    if (pageToken) query.set("pageToken",pageToken);
+    const response = await fetch("https://www.googleapis.com/youtube/v3/" + resource + "?" + query, {
+      headers:{Authorization:"Bearer " + token},cache:"no-store",signal:AbortSignal.timeout(20000)
+    });
+    if (!response.ok) {
+      const error = new Error("YouTube import failed");
+      error.status = response.status;
+      throw error;
+    }
+    const page = await response.json();
+    items.push(...page.items);
+    pageToken = page.nextPageToken;
+    if (pageToken && seen.has(pageToken)) throw new Error("Repeated page");
+    seen.add(pageToken);
+  } while (pageToken);
+  return items;
+}
+
+async function importLikes(token) {
+  const videos = await youtubePages(token,"videos",{myRating:"like"});
+  const local = JSON.parse(localStorage.getItem("playlist") || "[]");
+  const seen = new Set(local.map(song => song.videoId));
+  const additions = [];
+  for (const {id,snippet} of videos) {
+    if (!id || !snippet?.title || seen.has(id)) continue;
+    seen.add(id);
+    additions.push({videoId:id,videoTitle:snippet.title});
+  }
+  if (additions.length) localStorage.setItem("playlist",JSON.stringify([...local,...additions]));
+  displayPlaylist();
+  return additions.length;
+}
+
+async function importPlaylists(token) {
+  const lists = await youtubePages(token,"playlists",{mine:"true"});
+  let count = 0, skipped = 0;
+  for (const {id,snippet} of lists) {
+    const known = JSON.parse(localStorage.getItem("savedPlaylists") || "{}");
+    if (Object.keys(known).some(key => key.endsWith("(" + id + ")"))) continue;
+    let entries;
+    try {
+      entries = await youtubePages(token,"playlistItems",{playlistId:id});
+    } catch (error) {
+      if (error.status !== 404) throw error;
+      skipped++;
+      continue;
+    }
+    const songs = entries.filter(e => e.snippet?.resourceId?.videoId && e.snippet.thumbnails?.medium)
+      .map(e => ({id:e.snippet.resourceId.videoId,title:e.snippet.title}));
+    if (!songs.length) continue;
+    const saved = JSON.parse(localStorage.getItem("savedPlaylists") || "{}");
+    saved[snippet.title + "(" + id + ")"] = songs;
+    localStorage.setItem("savedPlaylists",JSON.stringify(saved));
+    count++;
+  }
+  return {count,skipped};
+}
+
+function songActions(id, label, remove) {
+  const container = document.createElement("div");
+  container.className = "song-actions";
+  container.onclick = event => event.stopPropagation();
+  const trigger = document.createElement("button");
+  trigger.className = "more-button";
+  trigger.setAttribute("aria-label","Song actions");
+  trigger.innerHTML = '<span class="material-symbols-outlined">more_horiz</span>';
+  const panel = document.createElement("div");
+  panel.popover = "auto";
+  panel.className = "song-menu";
+  trigger.popoverTargetElement = panel;
+  panel.addEventListener("beforetoggle", event => {
+    if (event.newState !== "open") return;
+    const rect = trigger.getBoundingClientRect();
+    panel.style.right = Math.max(10,innerWidth-rect.right) + "px";
+    panel.style.top = (rect.bottom+128 < innerHeight ? rect.bottom+4 : rect.top-120) + "px";
+  });
+  const download = document.createElement("a");
+  download.href = "https://v3.mp3youtube.cc/download/" + encodeURIComponent(id);
+  download.target = "_blank";
+  download.rel = "noopener noreferrer";
+  download.innerHTML = '<span class="material-symbols-outlined">download</span>Download';
+  download.onclick = () => panel.hidePopover();
+  const action = document.createElement("button");
+  action.innerHTML = '<span class="material-symbols-outlined">remove_circle</span>';
+  action.append(label);
+  action.onclick = () => { panel.hidePopover(); remove(); };
+  panel.append(download,action);
+  container.append(trigger,panel);
+  return container;
+}

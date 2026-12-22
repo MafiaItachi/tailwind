@@ -94,6 +94,7 @@ function loadhomeSongs() {
       var videoTitle = video.title;
       var truncatedTitle = truncateTitle(videoTitle);
 
+      if (!video.thumbnails?.medium) return;
       var videoThumbnailUrl = video.thumbnails.medium.url;
 
       // Determine the column for each song

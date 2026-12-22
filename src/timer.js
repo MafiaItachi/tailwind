@@ -66,7 +66,7 @@ function toggleTimer() {
     stopTimer(); // Stop the timer after the 5th click
     stopInterval(); // Stop the interval when the timer is manually stopped
     document.getElementById("toggle-timer-btn").innerHTML =
-      '<span class="material-symbols-outlined">timer</span>'; // Change button text to 'Start Timer'
+      '<span class="material-symbols-outlined">timer</span>Sleep Timer'; // Change button text to 'Start Timer'
     console.log("Timer stopped after 5 clicks.");
   }
 }
@@ -74,6 +74,6 @@ function toggleTimer() {
 // Function to update the button text with remaining time
 function updateButtonText(time) {
   var minutes = Math.floor(time / 60000); // Calculate remaining minutes
-  var buttonText = minutes + '"'; // Update button text
+  var buttonText = "Sleep Timer - " + minutes + " min"; // Update button text
   document.getElementById("toggle-timer-btn").innerText = buttonText; // Update button text content
 }

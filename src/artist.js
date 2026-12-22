@@ -1,50 +1,3 @@
-// Function to search artist's channel
-function searchArtistChannel() {
-  var channelName = document.getElementById("searchInput").value + " - Topic";
-  var apiKey = getRandomAPIKey();
-  var apiUrl = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=channel&q=${channelName}&key=${apiKey}`;
-  console.log(apiKey);
-  fetch(apiUrl)
-    .then((response) => response.json())
-    .then((data) => {
-      if (data.items && data.items.length > 0) {
-        var channelId = data.items[0].id.channelId;
-        var channelName = data.items[0].snippet.channelTitle;
-        var channelLink = `https://www.youtube.com/channel/${channelId}`;
-        var channelImage = data.items[0].snippet.thumbnails.medium.url;
-        displayArtistChannel(channelName, channelId, channelImage);
-        console.log(channelName, channelId, channelImage);
-        loadArtistVideos(channelId);
-      }
-    })
-    .catch((error) => {
-      console.error("Error fetching channel:", error);
-    });
-}
-
-// Function to load artist's videos from channel
-function loadArtistVideos(channelId) {
-  var apiKey = getRandomAPIKey();
-  var apiUrl = `https://www.googleapis.com/youtube/v3/search?part=snippet&channelId=${channelId}&type=video&maxResults=100&key=${apiKey}`;
-  console.log(apiKey);
-  fetch(apiUrl)
-    .then((response) => response.json())
-    .then((data) => {
-      if (data.items && data.items.length > 0) {
-        displayArtistVideos(data.items);
-      }
-    })
-    .catch((error) => {
-      console.error("Error fetching videos:", error);
-    });
-}
-// Function to toggle visibility of artistVideos div
-function toggleArtistVideosDisplay() {
-  var videosDiv = document.getElementById("artistVideos");
-  videosDiv.style.display =
-    videosDiv.style.display === "none" ? "block" : "none";
-}
-
 function displayArtistChannel(channelName, channelId, channelImage) {
   var artistChannel = document.getElementById("artistChannel");
   artistChannel.innerHTML = "";
@@ -52,7 +5,7 @@ function displayArtistChannel(channelName, channelId, channelImage) {
   var channelElement = document.createElement("div");
   channelElement.innerHTML = `
         <img src="${channelImage}" alt="Channel Image" style="width: 75px; height: 75px;">
-        <p>${channelName}</p>
+        <p></p>
         <button class="favoriteButton"><span class="material-symbols-outlined">
         favorite
         </span></button>
@@ -61,9 +14,12 @@ function displayArtistChannel(channelName, channelId, channelImage) {
         </span></button>
     `;
 
+  channelElement.querySelector("p").textContent = channelName.replace(/ - Topic$/, "");
   artistChannel.appendChild(channelElement);
 
   var favoriteButton = artistChannel.querySelector(".favoriteButton");
+  favoriteButton.setAttribute("aria-label","Save artist");
+  favoriteButton.setAttribute("aria-pressed", String((JSON.parse(localStorage.getItem("favoriteArtists")) || []).some(a => a.id === channelId)));
   favoriteButton.addEventListener("click", function (event) {
     // Prevent the default behavior of the favorite button
     event.preventDefault();
@@ -85,65 +41,35 @@ function displayArtistChannel(channelName, channelId, channelImage) {
   });
 
   // Toggle visibility of artistVideos div when artistChannel is clicked
-  artistChannel.addEventListener("click", toggleArtistVideosDisplay);
+  artistChannel.onclick = async () => {
+    const panel = document.getElementById("artistVideos");
+    if (panel.style.display !== "none") { panel.style.display = "none"; return; }
+    panel.style.display = "block";
+    panel.textContent = "Loading songs...";
+    try {
+      const songs = await artistSongs(channelId);
+      if (channelElement.isConnected) displayArtistVideos(songs);
+    } catch { panel.textContent = "Couldn't load this artist. Try again later."; }
+  };
 }
 
 function addFavoriteArtist(channelName, channelId, channelImage) {
-  // Create a new div element for the favorite artist
-  var favoriteArtistsDiv = document.getElementById("favoriteArtists");
-  var artistDiv = document.createElement("div");
-  artistDiv.className = "favorite-artist";
-
-  // Create an image element for the channel image
-  var channelImg = document.createElement("img");
-  channelImg.src = channelImage;
-  channelImg.alt = "Channel Image";
-  // channelImg.style.width = "50px";Adjust image size if needed
-
-  // Create a paragraph element for the channel name
-  var channelParagraph = document.createElement("p");
-  channelParagraph.textContent = channelName;
-  // Determine the column for each song
-
-  // Append image and name to the favorite artist div
-  artistDiv.appendChild(channelImg);
-  artistDiv.appendChild(channelParagraph);
-
-  // Append the favorite artist div to the favorite artists container
-  favoriteArtistsDiv.appendChild(artistDiv);
-
-  // Store channel details (name and ID) in localStorage or any storage method you prefer
-  // You can store it as an object, array, or any suitable format
-  // For example, save it as an array of objects
-  var favoriteArtists =
-    JSON.parse(localStorage.getItem("favoriteArtists")) || [];
-    favoriteArtists.push({
-      name: channelName,
-      id: channelId
-    });
-    localStorage.setItem("favoriteArtists", JSON.stringify(favoriteArtists));
-    
-
-  // Add event listener to load the channel's videos when clicked
-  artistDiv.addEventListener("click", function () {
-    loadFavoriteArtistSongs(channelId);
-  });
-}
-
-function playVideoFromId(videoId) {
-  // Function to play a video using the YouTube Player API
-  if (player) {
-    player.loadVideoById(videoId);
-    player.playVideo();
+  const artists = JSON.parse(localStorage.getItem("favoriteArtists")) || [];
+  if (!artists.some(item => item.id === channelId)) {
+    artists.push({name:channelName, id:channelId, image:channelImage});
+    localStorage.setItem("favoriteArtists", JSON.stringify(artists));
+    loadFavoriteArtistsOnLoad();
   }
+  document.querySelector("#artistChannel .favoriteButton").setAttribute("aria-pressed", "true");
 }
+
 function loadFavoriteArtistsOnLoad() {
   var favoriteArtists = JSON.parse(localStorage.getItem("favoriteArtists")) || [];
   var favoriteArtistsDiv = document.getElementById("favoriteArtists");
   favoriteArtistsDiv.innerHTML = "";
 
   if (favoriteArtists.length === 0) {
-    favoriteArtistsDiv.innerHTML = "<p>Search Your Favorite Artists To Add Them Here.</p>";
+    favoriteArtistsDiv.innerHTML = "<button class='find-artists' onclick='toggleSection(&quot;search&quot;)'><span class='material-symbols-outlined'>person_search</span>Find artists</button>";
   } else {
     for (var i = 0; i < favoriteArtists.length; i++) {
       var artist = favoriteArtists[i];
@@ -159,87 +85,38 @@ function loadFavoriteArtistsOnLoad() {
 }
 
 function fetchChannelDetailsAndDisplay(artist, artistDiv) {
-  var apiKey = getRandomAPIKey();
-  var apiUrl = `https://www.googleapis.com/youtube/v3/channels?part=snippet&id=${artist.id}&key=${apiKey}`;
-
-  fetch(apiUrl)
-    .then(response => response.json())
-    .then(data => {
-      if (data.items && data.items.length > 0) {
-        var channelData = data.items[0].snippet;
-
-        var channelImg = document.createElement("img");
-        channelImg.src = channelData.thumbnails.medium.url; // Fresh image
-        channelImg.alt = "Channel Image";
-
-        var infoContainer = document.createElement("div");
-        var channelParagraph = document.createElement("p");
-
-        var channelWords = artist.name.split(" ");
-        if (channelWords.length > 2) {
-          artist.name = channelWords.slice(0, -2).join(" ");
-        }
-        if (artist.name.endsWith("VEVO")) {
-          artist.name = artist.name.slice(0, -4).trim();
-        }
-        channelParagraph.textContent = artist.name;
-
-        var playButton = document.createElement("button");
-        playButton.innerHTML = '<span class="material-symbols-outlined">play_arrow</span>';
-        playButton.className = "play-artist-videos";
-        playButton.title = "Play All Videos";
-        playButton.addEventListener("click", function () {
-          playFavoriteArtistVideos(artist.id);
-        });
-
-        infoContainer.appendChild(channelParagraph);
-        infoContainer.appendChild(playButton);
-
-        channelImg.addEventListener("click", function () {
-          loadFavoriteArtistSongs(artist.id, artist);
-        });
-
-        artistDiv.appendChild(channelImg);
-        artistDiv.appendChild(infoContainer);
-      }
-    })
-    .catch(error => {
-      console.error("Error fetching channel details:", error);
-    });
+  const image = document.createElement("img");
+  image.src = artist.image || "image/songicon.jpg";
+  image.alt = artist.name;
+  artist.image = image.src;
+  artist.name = artist.name.replace(/ - Topic$|VEVO$/, "").trim();
+  image.onclick = () => loadFavoriteArtistSongs(artist.id, artist);
+  const info = document.createElement("div");
+  const name = document.createElement("p");
+  name.textContent = artist.name;
+  const play = document.createElement("button");
+  play.className = "play-artist-videos";
+  play.innerHTML = '<span class="material-symbols-outlined">play_arrow</span>';
+  play.onclick = () => playFavoriteArtistVideos(artist.id);
+  info.append(name,play);
+  artistDiv.append(image,info);
 }
 
-
-function loadFavoriteArtistSongs(channelId, artist) {
-  var apiKey = getRandomAPIKey(); // Replace with your YouTube API key
-  var apiUrl = `https://www.googleapis.com/youtube/v3/search?part=snippet&channelId=${channelId}&type=video&maxResults=50&key=${apiKey}`;
-  var allVideos = []; // Array to hold all videos
-  fetchAllVideos(apiUrl, allVideos, artist);
+async function artistSongs(channelId) {
+  return rememberVideos(await musicData("search",{type:"video",channelId,videoEmbeddable:"true",maxResults:50}));
 }
 
-function fetchAllVideos(apiUrl, allVideos, artist) {
-  fetch(apiUrl)
-    .then((response) => response.json())
-    .then((data) => {
-      if (data.items && data.items.length > 0) {
-        allVideos = allVideos.concat(data.items); // Append the videos to the array
-      }
-
-      // Check if there's another page of videos (pagination)
-      if (data.nextPageToken) {
-        // If there's a nextPageToken, fetch the next set of videos
-        var nextApiUrl = `${apiUrl}&pageToken=${data.nextPageToken}`;
-        fetchAllVideos(nextApiUrl, allVideos, artist);
-      } else {
-        // No more pages, display all videos
-        displayFavoriteArtistSongs(allVideos, artist);
-      }
-    })
-    .catch((error) => {
-      console.error("Error fetching videos:", error);
-    });
+async function loadFavoriteArtistSongs(channelId, artist) {
+  try {
+    const songs = await artistSongs(channelId);
+    if (document.getElementById("library-section").style.display !== "none")
+      displayFavoriteArtistSongs(songs,artist);
+  } catch { musicMessage("Artist songs unavailable. Try again later."); }
 }
 
 function displayFavoriteArtistSongs(items, artist) {
+  window.scrollTo(0,0);
+  document.querySelector(".faded").scrollTop = 0;
   // Toggle the visibility of the yourplaylist
   isPlaylistContainerVisible = false;
   togglePlaylistContainerVisibility();
@@ -307,10 +184,11 @@ function displayFavoriteArtistSongs(items, artist) {
     videoDiv.className = "favorite-artist-song";
 
     var titleElement = document.createElement("p");
-    titleElement.textContent = videoTitle;
+    titleElement.textContent = decodeMusicTitle(videoTitle);
 
     var videoThumbnail = document.createElement("img");
     videoThumbnail.src = `https://img.youtube.com/vi/${videoId}/mqdefault.jpg`;
+    videoThumbnail.loading = "lazy";
     videoThumbnail.alt = "Video Thumbnail";
 
     videoDiv.appendChild(videoThumbnail);
@@ -321,7 +199,7 @@ function displayFavoriteArtistSongs(items, artist) {
       "click",
       (function (vId) {
         return function () {
-          playVideoFromId(vId);
+          playVideo(vId, items.map(v => v.id.videoId));
         };
       })(videoId)
     );
@@ -346,134 +224,40 @@ function shuffleArray(array) {
 
 function displayArtistVideos(videos) {
   var artistVideos = document.getElementById("artistVideos");
-  artistVideos.innerHTML = "<h1>ARTIST SONGS</h1>";
+  artistVideos.innerHTML = "<h1>Artist Songs</h1>";
 
   videos.forEach((video) => {
     var videoTitle = video.snippet.title;
     var videoThumbnail = video.snippet.thumbnails.medium.url;
 
     var videoElement = document.createElement("div");
-    videoElement.innerHTML = `<img src="${videoThumbnail}" alt="${videoTitle}"><p class="artistVideoTitle">${videoTitle}</p>`;
+    const image = document.createElement("img");
+    image.loading = "lazy";
+    image.src = videoThumbnail;
+    image.alt = "";
+    const title = document.createElement("p");
+    title.className = "artistVideoTitle";
+    title.textContent = decodeMusicTitle(videoTitle);
+    videoElement.append(image, title);
 
     videoElement.addEventListener("click", function () {
-      playVideoOnPlayer(video.id.videoId);
+      playVideo(video.id.videoId, videos.map(v => v.id.videoId));
     });
 
     artistVideos.appendChild(videoElement);
   });
 }
-// Function to play video on YouTube player
-function playVideoOnPlayer(videoId) {
-  if (player) {
-    player.loadVideoById(videoId);
-    player.playVideo();
-  }
+async function playArtistVideosShuffled(channelId) {
+  try {
+    const songs = await artistSongs(channelId);
+    const ids = songs.map(item => item.id.videoId);
+    shuffleArray(ids);
+    if (ids.length) playVideo(ids[0],ids);
+    else musicMessage("No playable tracks for this artist.");
+  } catch { musicMessage("Artist songs unavailable. Try again later."); }
 }
 
-function playArtistVideosShuffled(channelId) {
-  repeatMode = "no-repeat";
-  var apiKey = getRandomAPIKey();
-  var apiUrl = `https://www.googleapis.com/youtube/v3/search?part=snippet&channelId=${channelId}&type=video&maxResults=50&key=${apiKey}`;
-
-  fetch(apiUrl)
-    .then((response) => response.json())
-    .then((data) => {
-      if (data.items && data.items.length > 0) {
-        var videos = data.items;
-        shuffleArray(videos);
-        playShuffledVideos(videos);
-      }
-    })
-    .catch((error) => {
-      console.error("Error fetching videos:", error);
-    });
-}
-
-function playShuffledVideos(videoIds) {
-  var currentIndex = 0;
-
-  function playNextVideo() {
-    if (currentIndex < videoIds.length) {
-      playVideoFromId(videoIds[currentIndex]);
-      currentIndex++;
-    } else {
-      currentIndex = 0; // Reset index for looping if needed
-    }
-  }
-
-  // Continue to next video when the current one ends
-  player.addEventListener("onStateChange", function (event) {
-    if (event.data === YT.PlayerState.ENDED) {
-      playNextVideo();
-    }
-  });
-
-  // Start playing the first video
-  playNextVideo();
-}
-
-function playFavoriteArtistVideos(artistId) {
-  repeatMode = "no-repeat";
-  var favoriteArtists =
-    JSON.parse(localStorage.getItem("favoriteArtists")) || [];
-  var artist = favoriteArtists.find((artist) => artist.id === artistId);
-
-  if (artist) {
-    var apiKey = getRandomAPIKey();
-    var videoIds = [];
-    var pageToken = ""; // Initialize pageToken to an empty string
-
-    // Function to fetch all videos iteratively
-    function fetchAllVideos() {
-      var apiUrl = `https://www.googleapis.com/youtube/v3/search?part=snippet&channelId=${artistId}&type=video&maxResults=50&key=${apiKey}&pageToken=${pageToken}`;
-
-      fetch(apiUrl)
-        .then((response) => response.json())
-        .then((data) => {
-          if (data.items && data.items.length > 0) {
-            // Collect video IDs from the current page
-            var currentVideoIds = data.items.map((video) => video.id.videoId);
-            videoIds = videoIds.concat(currentVideoIds);
-
-            // Check if there is a nextPageToken for more results
-            if (data.nextPageToken) {
-              pageToken = data.nextPageToken;
-              fetchAllVideos(); // Fetch the next set of videos
-            } else {
-              // All pages fetched, shuffle and play videos
-              shuffleArray(videoIds);
-              playShuffledVideos(videoIds);
-            }
-          }
-        })
-        .catch((error) => {
-          console.error("Error fetching videos:", error);
-        });
-    }
-
-    // Start fetching videos
-    fetchAllVideos();
-  }
-}
-
-function playVideosSequentially(videoIds) {
-  var currentVideoIndex = 0;
-
-  function playNextVideo() {
-    if (currentVideoIndex < videoIds.length) {
-      playVideoFromId(videoIds[currentVideoIndex]);
-      currentVideoIndex++;
-    }
-  }
-
-  playNextVideo(); // Play the first video
-
-  player.addEventListener("onStateChange", function (event) {
-    if (event.data === YT.PlayerState.ENDED) {
-      playNextVideo(); // Play the next video when the current one ends
-    }
-  });
-}
+function playFavoriteArtistVideos(id) { return playArtistVideosShuffled(id); }
 
 function removeFavoriteArtist(artistId) {
   // Retrieve the list of favorite artists from local storage

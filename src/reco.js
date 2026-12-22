@@ -1,138 +1,101 @@
-// Function to fetch playlist video IDs and their tags
-var apiKey = getRandomAPIKey();
+// -------------- reco.js START --------------
 
-// Playlist ID
-var playlistId = getRendomPlaylist1();
-
-function fetchPlaylistInfo() {
-  // Your YouTube API key
-
-  var apiUrl = "https://www.googleapis.com/youtube/v3/playlistItems";
-  var params = {
-    part: "snippet",
-    playlistId: playlistId,
-    key: apiKey,
-    maxResults: 10, // Adjust as needed
-  };
-
-  $.ajax({
-    url: apiUrl,
-    data: params,
-    success: function (response) {
-      // Extract video IDs and tags
-      var videoIds = response.items.map(
-        (item) => item.snippet.resourceId.videoId
-      );
-      fetchTagsForVideos(videoIds);
-    },
-    error: function (xhr) {
-      console.error("Error fetching playlist:", xhr);
-    },
-  });
+// Helper: Truncate title if too long
+function truncateTitle(title, maxLength = 50) {
+  return title.length > maxLength ? title.substring(0, maxLength) + "..." : title;
 }
 
-// Function to fetch tags for a list of video IDs
-function fetchTagsForVideos(videoIds) {
-  var apiUrl = "https://www.googleapis.com/youtube/v3/videos";
-  var params = {
-    part: "snippet",
-    id: videoIds.join(","),
-    key: apiKey,
-  };
-
-  $.ajax({
-    url: apiUrl,
-    data: params,
-    success: function (response) {
-      // Extract tags and recommend similar videos
-      var videosData = response.items.map((item) => ({
-        title: item.snippet.title,
-        videoId: item.id,
-        thumbnail: item.snippet.thumbnails.medium.url, // Change to the desired thumbnail size
-      }));
-      recommendSimilarVideos(videosData);
-    },
-    error: function (xhr) {
-      console.error("Error fetching video details:", xhr);
-    },
-  });
-}
-
-// Function to recommend similar videos based on tags
-function recommendSimilarVideos(videosData) {
-  var apiUrl = "https://www.googleapis.com/youtube/v3/search";
-  var params = {
-    part: "snippet",
-    type: "video",
-    key: apiKey,
-    maxResults: 5, // Adjust as needed
-  };
-
-  // Fetch similar videos for each video
-  videosData.forEach((video) => {
-    params.q = video.title; // Use the video title as the query
-
-    $.ajax({
-      url: apiUrl,
-      data: params,
-      success: function (response) {
-        // Display recommended videos with thumbnails
-        displayRecommendations(response.items, video);
-      },
-      error: function (xhr) {
-        console.error("Error fetching recommendations:", xhr);
-      },
-    });
-  });
-}
-
-// Function to calculate similarity between two strings
+// Helper: Similarity check (better algorithm)
 function getSimilarity(string1, string2) {
-  string1 = string1.toLowerCase();
-  string2 = string2.toLowerCase();
+  string1 = string1.toLowerCase().replace(/[^a-z0-9]/g, ""); // Clean
+  string2 = string2.toLowerCase().replace(/[^a-z0-9]/g, "");
   let longer = string1.length > string2.length ? string1 : string2;
   let shorter = string1.length > string2.length ? string2 : string1;
 
-  let intersection = [...shorter].filter((char) => longer.includes(char));
-  return intersection.length / longer.length;
+  if (longer.length === 0) return 1.0;
+  return (longer.length - editDistance(longer, shorter)) / parseFloat(longer.length);
 }
 
-// Function to display recommended videos with thumbnails, avoiding duplicates
-function displayRecommendations(videos, sourceVideo) {
+// Helper: Edit distance calculation
+function editDistance(s1, s2) {
+  s1 = s1.toLowerCase();
+  s2 = s2.toLowerCase();
+
+  const costs = new Array();
+  for (let i = 0; i <= s1.length; i++) {
+    let lastValue = i;
+    for (let j = 0; j <= s2.length; j++) {
+      if (i === 0)
+        costs[j] = j;
+      else {
+        if (j > 0) {
+          let newValue = costs[j - 1];
+          if (s1.charAt(i - 1) !== s2.charAt(j - 1))
+            newValue = Math.min(Math.min(newValue, lastValue), costs[j]) + 1;
+          costs[j - 1] = lastValue;
+          lastValue = newValue;
+        }
+      }
+    }
+    if (i > 0)
+      costs[s2.length] = lastValue;
+  }
+  return costs[s2.length];
+}
+
+// Main Function: Fetch similar songs
+function recommendSimilarSongs(videoId) {
+  // Reuse catalog entries instead of requesting relatedToVideoId for every play.
+  const candidates = [...catalog.values()].filter(v => v.id.videoId !== videoId);
+  const artist = catalog.get(videoId)?.snippet.channelId;
+  candidates.sort((a,b) => Number(b.snippet.channelId === artist) - Number(a.snippet.channelId === artist));
+  displaySimilarRecommendations(candidates.slice(0,15));
+}
+
+// Display Function
+function displaySimilarRecommendations(videos) {
   var recommendationsDiv = $("#recommendations");
+  recommendationsDiv.empty(); // Clear old
+
+  var shownTitles = [];
 
   videos.forEach((video) => {
-    // Truncate and clean the video title
     var videoTitle = truncateTitle(video.snippet.title);
     var videoId = video.id.videoId;
     var thumbnailUrl = video.snippet.thumbnails.medium.url;
 
-    // Check for similar titles already in the recommendations
-    var existingTitles = recommendationsDiv
-      .find(".video-container div")
-      .map((_, el) => $(el).text())
-      .get();
-    var isDuplicate = existingTitles.some(
-      (title) => getSimilarity(title, videoTitle) > 0.8
-    ); // Adjust threshold if needed
-
-    if (!isDuplicate) {
-      // Create a div to hold thumbnail and video title
-      var videoContainer = $("<div>")
-        .addClass("video-container")
-        .click(function () {
-          playVideo(videoId);
-        })
-        .append(
-          $("<img>").attr("src", thumbnailUrl).attr("alt", videoTitle), // Thumbnail
-          $("<div>").text(videoTitle) // Video title
-        );
-
-      // Append the div to the recommendations div
-      recommendationsDiv.append(videoContainer);
+    // 🚫 Filter non-music videos
+    var badWords = ["live", "mms", "news", "viral", "cover", "guitar", "reaction", "shorts", "compilation", "story", "trailer"];
+    var titleLower = videoTitle.toLowerCase();
+    if (badWords.some(word => titleLower.includes(word))) {
+      return; // Skip bad video
     }
-  });
-}
 
-// Call the main function to start the process
-fetchPlaylistInfo();
+    // 🚫 Remove duplicates (very similar titles)
+    var isDuplicate = shownTitles.some(
+      (title) => getSimilarity(title, videoTitle) > 0.8
+    );
+    if (isDuplicate) {
+      return;
+    }
+
+    shownTitles.push(videoTitle);
+
+    var videoContainer = $("<div>")
+      .addClass("video-container")
+      .click(function () {
+        playVideo(videoId);
+      })
+      .append(
+        $("<img>").attr("src", thumbnailUrl).attr("alt", videoTitle),
+        $("<div>").text(videoTitle)
+      );
+
+    recommendationsDiv.append(videoContainer);
+  });
+
+  // Fallback if no good recommendations
+  if (shownTitles.length === 0) {
+    recommendationsDiv.append("<p>No clean similar songs found.</p>");
+  }
+}
